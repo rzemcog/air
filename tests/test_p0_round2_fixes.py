@@ -192,10 +192,17 @@ class TestP0Round2Fixes(unittest.TestCase):
             (root1 / "beta" / "SKILL.md").unlink()
             (root1 / "beta").rmdir()
 
+            # While a configured root is missing, lifecycle states must NOT be touched (Contract 2A)
             sum4 = core.sync_from_source_dir(force=True)
-            self.assertIn("beta", sum4.missing_sources)
-            # Still present in registry
+            self.assertEqual(sum4.staled_missing, [])
             self.assertEqual(core.registry.get_skill("beta", active_only=True).state, SkillState.ACTIVE)
+
+            # Once all configured roots are alive, deleted active skill transitions to STALE (never hard-deleted)
+            missing_root.mkdir(parents=True, exist_ok=True)
+            sum5 = core.sync_from_source_dir(force=True)
+            self.assertIn("beta", sum5.missing_sources)
+            self.assertIn("beta", sum5.staled_missing)
+            self.assertEqual(core.registry.get_skill("beta", active_only=False).state, SkillState.STALE)
 
     # --- P0-C: REQUIRE Postcondition, Effective Overlays & NativeAuthorityGuard in route_and_load ---
     def test_p0_c_require_effective_overlay_dependency_forbid_and_native_guard(self) -> None:
@@ -256,8 +263,9 @@ class TestP0Round2Fixes(unittest.TestCase):
                 PolicyRule("f1", Scope.PROJECT, PolicyModality.FORBID, "Forbidden Real Name", "forbidden", PolicySourceType.MANAGED)
             ]
             dec_dep = gate.select(sr_dep, policies=forbid_by_name, registry=reg)
-            self.assertEqual(dec_dep.outcome, SelectionOutcome.SELECT)
-            self.assertEqual([c.skill_id for c in dec_dep.selected], ["parent-skill"])
+            self.assertEqual(dec_dep.outcome, SelectionOutcome.BLOCKED_RESOLUTION)
+            self.assertEqual(dec_dep.escalation_skill, "instruction-conflict-resolution")
+            self.assertIn("dep-x", dec_dep.escalation_reason or "")
 
             # 3. REQUIRE outside top-K respects overlay disabled -> BLOCKED_RESOLUTION
             ov = reg.add_overlay("req-skill", scope=Scope.PROJECT, disabled=True)

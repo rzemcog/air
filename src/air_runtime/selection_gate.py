@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fnmatch
 import uuid
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Sequence
 
@@ -555,58 +556,135 @@ class SelectionGate:
             selected_ids.add(primary.skill_id)
             other_items = other_items[1:]
 
-        # Pull in required dependencies of primary next (using effective skill for real name/FORBID check)
-        if top_pkg is not None and top_pkg.dependencies:
-            cand_by_id = {c.skill_id: (c, p) for c, p in other_items}
-            for dep_id in top_pkg.dependencies:
-                if len(supporting) >= self.max_supporting:
-                    break
-                if dep_id in selected_ids:
+        # Resolve mandatory transitive dependencies across all selected skills (BFS with cycle detection)
+        cand_by_id = {c.skill_id: (c, p) for c, p in other_items}
+        expanded_deps: set[str] = set()
+
+        def _blocked_resolution(reason: str) -> SelectionDecision:
+            return SelectionDecision(
+                outcome=SelectionOutcome.BLOCKED_RESOLUTION,
+                rejected=rejected,
+                rejection_reasons=list(rejected),
+                suppressed_duplicates=suppressed_duplicates,
+                policy_blocks=policy_blocks,
+                escalation_skill="instruction-conflict-resolution",
+                escalation_reason=reason,
+                degraded_mode=degraded_mode,
+                trace_events=trace_events,
+            )
+
+        def _resolve_transitive_deps(
+            seeds: Sequence[tuple[str, SkillPackage | None]],
+        ) -> SelectionDecision | None:
+            queue: deque[tuple[str, SkillPackage | None]] = deque(seeds)
+            while queue:
+                parent_id, parent_pkg = queue.popleft()
+                if parent_id in expanded_deps:
                     continue
-                if dep_id in cand_by_id:
-                    dc, dp = cand_by_id[dep_id]
-                else:
-                    dp = self._fetch_effective_pkg(registry, dep_id, active_only=True)
-                    if (
-                        dp is None
-                        or dp.state != SkillState.ACTIVE
-                        or bool(dp.provenance.get("overlay_disabled", False))
-                    ):
+                expanded_deps.add(parent_id)
+                if parent_pkg is None or not parent_pkg.dependencies:
+                    continue
+                for raw_dep_id in parent_pkg.dependencies:
+                    dep_id = str(raw_dep_id).strip()
+                    if not dep_id:
                         continue
-                    dc = SearchCandidate(
-                        skill_id=dp.skill_id,
-                        version=dp.version,
-                        name=dp.name,
-                        description=dp.description,
-                        state=dp.state,
-                        score=0.0,
-                        matched_via=["dependency"],
-                        content_hash=dp.content_hash,
-                    )
-                forbid_dep = [
-                    r
-                    for r in active_policies
-                    if _modality_value(r.modality) == PolicyModality.FORBID.value
-                    and _rule_matches_candidate(r, dc)
-                ]
-                if forbid_dep:
-                    policy_blocks.append(
-                        {
-                            "skill_id": dc.skill_id,
-                            "rule_id": forbid_dep[0].rule_id,
-                            "modality": PolicyModality.FORBID.value,
-                            "source_type": _source_type_value(forbid_dep[0].source_type),
-                            "reason": forbid_dep[0].reason,
-                        }
-                    )
-                    rejected.append(_reject_entry(dc, f"policy_forbid:{forbid_dep[0].rule_id}:{forbid_dep[0].reason}"))
-                    continue
-                if _conflicts_with_selected(dc.skill_id, dp):
-                    rejected.append(_reject_entry(dc, "conflict_with_selected"))
-                    continue
-                supporting.append(dc)
-                selected_pkgs.append((dc, dp))
-                selected_ids.add(dc.skill_id)
+                    if dep_id in selected_ids:
+                        if dep_id not in expanded_deps:
+                            existing_pkg = next(
+                                (sp for sc, sp in selected_pkgs if sc.skill_id == dep_id),
+                                None,
+                            )
+                            queue.append((dep_id, existing_pkg))
+                        continue
+
+                    dp: SkillPackage | None = None
+                    dc: SearchCandidate | None = None
+                    if registry is not None:
+                        dp = self._fetch_effective_pkg(registry, dep_id, active_only=True)
+                        if dp is None:
+                            inactive_pkg = self._fetch_effective_pkg(registry, dep_id, active_only=False)
+                            cause = (
+                                f"inactive_state:{inactive_pkg.state.value}"
+                                if inactive_pkg is not None
+                                else "missing"
+                            )
+                            reason = (
+                                f"Mandatory dependency {dep_id!r} of {parent_id!r} is unavailable ({cause})"
+                            )
+                            rejected.append({"skill_id": dep_id, "reason": f"missing_dependency:{cause}"})
+                            return _blocked_resolution(reason)
+                        if dp.state != SkillState.ACTIVE or bool(dp.provenance.get("overlay_disabled", False)):
+                            cause = (
+                                "overlay_disabled"
+                                if bool(dp.provenance.get("overlay_disabled", False))
+                                else f"inactive_state:{dp.state.value}"
+                            )
+                            reason = (
+                                f"Mandatory dependency {dep_id!r} of {parent_id!r} is unavailable ({cause})"
+                            )
+                            rejected.append({"skill_id": dep_id, "reason": f"blocked_dependency:{cause}"})
+                            return _blocked_resolution(reason)
+                        if dep_id in cand_by_id:
+                            dc = cand_by_id[dep_id][0]
+                        else:
+                            dc = SearchCandidate(
+                                skill_id=dp.skill_id,
+                                version=dp.version,
+                                name=dp.name,
+                                description=dp.description,
+                                state=dp.state,
+                                score=0.0,
+                                matched_via=["dependency"],
+                                content_hash=dp.content_hash,
+                            )
+                    elif dep_id in cand_by_id:
+                        dc, dp = cand_by_id[dep_id]
+                    else:
+                        reason = f"Mandatory dependency {dep_id!r} of {parent_id!r} is unavailable (missing)"
+                        rejected.append({"skill_id": dep_id, "reason": "missing_dependency:missing"})
+                        return _blocked_resolution(reason)
+
+                    forbid_dep = [
+                        r
+                        for r in active_policies
+                        if _modality_value(r.modality) == PolicyModality.FORBID.value
+                        and _rule_matches_candidate(r, dc)
+                    ]
+                    if forbid_dep:
+                        rule = forbid_dep[0]
+                        reason = (
+                            f"Mandatory dependency {dc.skill_id!r} of {parent_id!r} "
+                            f"is forbidden by policy {rule.rule_id}: {rule.reason}"
+                        )
+                        policy_blocks.append(
+                            {
+                                "skill_id": dc.skill_id,
+                                "rule_id": rule.rule_id,
+                                "modality": PolicyModality.FORBID.value,
+                                "source_type": _source_type_value(rule.source_type),
+                                "reason": rule.reason,
+                            }
+                        )
+                        rejected.append(_reject_entry(dc, f"policy_forbid:{rule.rule_id}:{rule.reason}"))
+                        return _blocked_resolution(reason)
+
+                    if _conflicts_with_selected(dc.skill_id, dp):
+                        reason = (
+                            f"Mandatory dependency {dc.skill_id!r} of {parent_id!r} "
+                            "conflicts with an already-selected skill"
+                        )
+                        rejected.append(_reject_entry(dc, "conflict_with_selected"))
+                        return _blocked_resolution(reason)
+
+                    supporting.append(dc)
+                    selected_pkgs.append((dc, dp))
+                    selected_ids.add(dc.skill_id)
+                    queue.append((dc.skill_id, dp))
+            return None
+
+        blocked_dep = _resolve_transitive_deps([(sc.skill_id, sp) for sc, sp in selected_pkgs])
+        if blocked_dep is not None:
+            return blocked_dep
 
         # Fill remaining supporting slots (up to max_supporting) from non-required surviving candidates
         for cand, pkg in other_items:
@@ -621,6 +699,9 @@ class SelectionGate:
             supporting.append(cand)
             selected_pkgs.append((cand, pkg))
             selected_ids.add(cand.skill_id)
+            blocked_dep = _resolve_transitive_deps([(cand.skill_id, pkg)])
+            if blocked_dep is not None:
+                return blocked_dep
 
         selected = [primary] + supporting
 

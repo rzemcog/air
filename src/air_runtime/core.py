@@ -58,6 +58,7 @@ class DirSyncSummary:
     new_staged: list[str] = field(default_factory=list)
     new_activated: list[str] = field(default_factory=list)
     missing_sources: list[str] = field(default_factory=list)
+    staled_missing: list[str] = field(default_factory=list)
     errors: list[dict[str, str]] = field(default_factory=list)
     skipped_by_throttle: bool = False
     index_sync: SyncReport | None = None
@@ -71,6 +72,7 @@ class DirSyncSummary:
             "new_staged": list(self.new_staged),
             "new_activated": list(self.new_activated),
             "missing_sources": list(self.missing_sources),
+            "staled_missing": list(self.staled_missing),
             "errors": list(self.errors),
             "skipped_by_throttle": self.skipped_by_throttle,
             "index_sync": (
@@ -324,11 +326,13 @@ class AIRCore:
             )
 
         valid_roots: list[Path] = []
+        missing_roots: list[Path] = []
         errors: list[dict[str, str]] = []
         for r in target_roots:
             if r.exists() and r.is_dir():
                 valid_roots.append(r)
             else:
+                missing_roots.append(r)
                 errors.append({"root": str(r), "error": f"missing_root:{r}"})
 
         effective_scan = (
@@ -356,6 +360,7 @@ class AIRCore:
         new_staged: list[str] = []
         new_activated: list[str] = []
         missing_sources: list[str] = []
+        staled_missing: list[str] = []
 
         def _import_with_fail_closed_stage(
             skill_dir: Path,
@@ -471,7 +476,7 @@ class AIRCore:
                 checked_dirs += 1
                 errors.append({"skill_dir": str(skill_dir), "error": str(exc)})
 
-        if not skill_id:
+        if not skill_id and not missing_roots:
             for active_pkg in self.registry.list_skills(include_archived=False):
                 if active_pkg.state != SkillState.ACTIVE:
                     continue
@@ -487,15 +492,33 @@ class AIRCore:
                         )
                     except OSError:
                         in_scanned_root = False
-                if in_scanned_root or active_pkg.skill_id in self._known_source_skills:
+                if in_scanned_root or (
+                    source_dir is None and active_pkg.skill_id in self._known_source_skills
+                ):
                     missing_sources.append(active_pkg.skill_id)
+                    if active_pkg.pinned:
+                        errors.append(
+                            {
+                                "skill_id": active_pkg.skill_id,
+                                "error": f"pinned_missing:{active_pkg.skill_id}",
+                            }
+                        )
+                    else:
+                        if not dry_run:
+                            self.registry.set_lifecycle_state(
+                                active_pkg.skill_id,
+                                SkillState.STALE,
+                                reason="source_dir_missing",
+                                actor="auto_sync",
+                            )
+                        staled_missing.append(active_pkg.skill_id)
 
         if not dry_run and not skill_id:
             self._known_source_skills.update(by_skill_id.keys())
             self._last_source_scan_ts = time.monotonic()
 
         index_sync: SyncReport | None = None
-        if (updated_active or new_activated) and not dry_run:
+        if (updated_active or new_activated or staled_missing) and not dry_run:
             index_sync = self.sync(use_embeddings=use_embeddings)
 
         return DirSyncSummary(
@@ -505,6 +528,7 @@ class AIRCore:
             new_staged=new_staged,
             new_activated=new_activated,
             missing_sources=sorted(missing_sources),
+            staled_missing=sorted(staled_missing),
             errors=errors,
             skipped_by_throttle=False,
             index_sync=index_sync,
