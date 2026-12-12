@@ -1,0 +1,398 @@
+{
+  "eval_version": "v1",
+  "timestamp_utc": "2026-12-12T17:39:03Z",
+  "baseline": {
+    "source_skills_dir": "C:\\Users\\EgL\\.agents\\skills",
+    "discovered_skill_dirs": 141,
+    "imported_skills_count": 141,
+    "import_errors": [],
+    "import_time_ms": 3063.74,
+    "native_discovery_chars": 44165,
+    "codex_fallback_budget_chars": 8000,
+    "overflow_ratio_vs_codex": 5.52,
+    "index_db_bytes": 3858432,
+    "index_db_mb": 3.68,
+    "index_sync_ms": 3904.52,
+    "embedding_model": "bge-m3:latest",
+    "embedding_status": "ok",
+    "indexed_docs": 141,
+    "embedded_docs": 141,
+    "ollama_healthy": true,
+    "query_count": 15,
+    "query_latency_p50_ms": 60.31,
+    "query_latency_p95_ms": 2011.62,
+    "query_latency_mean_ms": 468.2
+  },
+  "summary": {
+    "total_checks": 11,
+    "passed_checks": 11,
+    "failed_checks": 0,
+    "all_passed": true
+  },
+  "checks": [
+    {
+      "check_id": "CHK-01",
+      "title": "Overflow > native discovery budget + RU/EN hybrid retrieval",
+      "status": "PASS",
+      "passed": true,
+      "evidence": {
+        "imported_count": 141,
+        "native_discovery_chars": 44165,
+        "overflow_ratio": 5.52,
+        "max_turn0_cards_chars": 3569,
+        "queries": [
+          {
+            "label": "ru_logo",
+            "expected": "logo-design",
+            "outcome": "SELECT",
+            "top_5": [
+              "logo-design",
+              "beautify-github-readme",
+              "diagram-design",
+              "image-first-ui-generation",
+              "icon-design"
+            ],
+            "selected": [
+              "logo-design"
+            ],
+            "hit": true,
+            "turn0_cards_chars": 3569,
+            "latency_ms": 60.31
+          },
+          {
+            "label": "ru_motion",
+            "expected": "fixing-motion-performance",
+            "outcome": "SELECT",
+            "top_5": [
+              "fixing-motion-performance",
+              "transitions-dev",
+              "performance",
+              "better-ui",
+              "craft"
+            ],
+            "selected": [
+              "fixing-motion-performance",
+              "transitions-dev",
+              "performance"
+            ],
+            "hit": true,
+            "turn0_cards_chars": 3359,
+            "latency_ms": 39.84
+          },
+          {
+            "label": "ru_pixelfx",
+            "expected": "pixelfx",
+            "outcome": "SELECT",
+            "top_5": [
+              "pixelfx",
+              "build-threejs-scroll-worlds",
+              "better-ui",
+              "lottie-json-animation-workflow",
+              "pointer-trail-emitter"
+            ],
+            "selected": [
+              "pixelfx"
+            ],
+            "hit": true,
+            "turn0_cards_chars": 2876,
+            "latency_ms": 38.93
+          },
+          {
+            "label": "en_a11y",
+            "expected": "a11y-audit",
+            "outcome": "SELECT",
+            "top_5": [
+              "better-accessibility",
+              "a11y-audit",
+              "design-qa",
+              "design-code",
+              "ui-regression-guardian"
+            ],
+            "selected": [
+              "better-accessibility",
+              "a11y-audit",
+              "design-qa"
+            ],
+            "hit": true,
+            "turn0_cards_chars": 1685,
+            "latency_ms": 37.99
+          }
+        ]
+      },
+      "notes": ""
+    },
+    {
+      "check_id": "CHK-02",
+      "title": "Large multi-procedure skill — selective module load",
+      "status": "PASS",
+      "passed": true,
+      "evidence": {
+        "route_outcome": "SELECT",
+        "route_primary": "logo-design",
+        "skill_id": "logo-design",
+        "total_modules": 174,
+        "loaded_modules_count": 2,
+        "loaded_modules": [
+          "references/principles.md",
+          "references/identity-system.md"
+        ],
+        "skipped_modules_count": 172,
+        "loaded_chars": 19401,
+        "full_skill_chars": 146637,
+        "saved_chars": 127236,
+        "reduction_pct": 86.77,
+        "core_body_preserved": true
+      },
+      "notes": ""
+    },
+    {
+      "check_id": "CHK-03",
+      "title": "Atomic skills composition (1 primary + 0-2 supporting)",
+      "status": "PASS",
+      "passed": true,
+      "evidence": {
+        "outcome": "SELECT",
+        "primary": "better-accessibility",
+        "supporting": [
+          "a11y-audit",
+          "design-code"
+        ],
+        "selected_count": 3,
+        "unique_selected": true,
+        "latency_ms": 48.92
+      },
+      "notes": ""
+    },
+    {
+      "check_id": "CHK-04",
+      "title": "Duplicate/overlapping skills & Policy conflict gate",
+      "status": "PASS",
+      "passed": true,
+      "evidence": {
+        "forbid_outcome": "SELECT",
+        "forbid_selected": [
+          "better-accessibility",
+          "design-debt-audit",
+          "design-qa"
+        ],
+        "policy_blocks": [
+          {
+            "skill_id": "a11y-audit",
+            "rule_id": "pol-forbid-a11y-audit",
+            "modality": "forbid",
+            "source_type": "managed",
+            "reason": "Forbidden by project policy in favor of better-accessibility"
+          }
+        ],
+        "conflict_outcome": "BLOCKED_RESOLUTION",
+        "escalation_skill": "instruction-conflict-resolution",
+        "suppressed_duplicates": [
+          {
+            "skill_id": "beta-guide",
+            "kept_skill_id": "alpha-guide",
+            "reason": "duplicate_skill"
+          }
+        ],
+        "latency_ms": [
+          39.88,
+          44.93
+        ]
+      },
+      "notes": ""
+    },
+    {
+      "check_id": "CHK-05",
+      "title": "Out-of-profile discovery within permissions",
+      "status": "PASS",
+      "passed": true,
+      "evidence": {
+        "profile_tags": [
+          "backend",
+          "python"
+        ],
+        "allow_out_of_profile": true,
+        "outcome": "SELECT",
+        "selected": [
+          "falling-leaves"
+        ],
+        "top_3": [
+          "falling-leaves",
+          "deterministic-canvas-video",
+          "m3e-canvas-screen-to-prompt"
+        ],
+        "latency_ms": 35.78
+      },
+      "notes": ""
+    },
+    {
+      "check_id": "CHK-06",
+      "title": "No-skill / near-miss negative (NO_SKILL_NEEDED)",
+      "status": "PASS",
+      "passed": true,
+      "evidence": {
+        "queries": [
+          {
+            "query": "What is the time complexity of binary search on a sorted array?",
+            "outcome": "NO_SKILL_NEEDED",
+            "loaded_count": 0,
+            "top_candidate": {
+              "skill_id": "reuse-before-research",
+              "score": 0.030679,
+              "dense_score": 0.4094466667756356,
+              "lexical_rank": 1
+            },
+            "latency_ms": 490.77
+          },
+          {
+            "query": "Write a Python function to compute the factorial of n.",
+            "outcome": "NO_SKILL_NEEDED",
+            "loaded_count": 0,
+            "top_candidate": {
+              "skill_id": "deterministic-canvas-video",
+              "score": 0.031025,
+              "dense_score": 0.3662017687495115,
+              "lexical_rank": 3
+            },
+            "latency_ms": 516.85
+          },
+          {
+            "query": "Explain the difference between TCP and UDP in two sentences.",
+            "outcome": "NO_SKILL_NEEDED",
+            "loaded_count": 0,
+            "top_candidate": {
+              "skill_id": "unslop-ui",
+              "score": 0.031514,
+              "dense_score": 0.4880378967509596,
+              "lexical_rank": 5
+            },
+            "latency_ms": 540.2
+          },
+          {
+            "query": "Посчитай сумму целых чисел от 1 до 100 на Python без библиотек.",
+            "outcome": "NO_SKILL_NEEDED",
+            "loaded_count": 0,
+            "top_candidate": {
+              "skill_id": "minicharts",
+              "score": 0.031319,
+              "dense_score": 0.41591387262658847,
+              "lexical_rank": 7
+            },
+            "latency_ms": 574.26
+          }
+        ]
+      },
+      "notes": ""
+    },
+    {
+      "check_id": "CHK-07",
+      "title": "Versioned import, overlay without upstream mutation, rollback",
+      "status": "PASS",
+      "passed": true,
+      "evidence": {
+        "upstream_untouched": true,
+        "overlay_id": "39c0b434c8f442bbb6edc3f41f39de37",
+        "v1_hash": "76e7919512bf3afc00d344447ffd9b56698794a4c90c3180a1095506e61173a7",
+        "v2_hash": "0f49a52f0b2958bc8246bba4cc97c31cb248a63b39987211203753cff8513b2f",
+        "active_before_rollback": "2.0.0",
+        "active_after_rollback": "1.0.0",
+        "rollback_hash_matches_v1": true,
+        "snapshot_dirs": [
+          "1.0.0_76e7919512bf",
+          "2.0.0_0f49a52f0b29"
+        ]
+      },
+      "notes": ""
+    },
+    {
+      "check_id": "CHK-08",
+      "title": "Fail-visible SEARCH_ERROR on Ollama outage",
+      "status": "PASS",
+      "passed": true,
+      "evidence": {
+        "strict_search_status": "error",
+        "strict_outcome": "SEARCH_ERROR",
+        "strict_error_detail": "Ollama /api/embed unreachable at http://127.0.0.1:19999/api/embed: <urlopen error [WinError 10061] Подключение не установлено, т.к. конечный компьютер отверг запрос на подключение>",
+        "fallback_search_status": "degraded_fts_only",
+        "fallback_degraded_mode": true,
+        "fallback_outcome": "SELECT",
+        "fallback_selected": [
+          "logo-design",
+          "beautify-github-readme",
+          "better-ui"
+        ],
+        "latency_ms": [
+          2007.45,
+          2021.37
+        ]
+      },
+      "notes": ""
+    },
+    {
+      "check_id": "CHK-09",
+      "title": "Compaction/Resume recovery & privacy-safe Trace",
+      "status": "PASS",
+      "passed": true,
+      "evidence": {
+        "initial_generation": 1,
+        "recovered_generation": 2,
+        "compaction_count": 1,
+        "verified_skills": [
+          "a11y-audit",
+          "better-accessibility",
+          "design-debt-audit"
+        ],
+        "missing_skills": [],
+        "stages_seen": [
+          "applied",
+          "exposed",
+          "loaded",
+          "retrieved",
+          "selected"
+        ],
+        "no_body_leak_in_trace": true,
+        "trace_events_count": 18
+      },
+      "notes": ""
+    },
+    {
+      "check_id": "CHK-10",
+      "title": "Dual-Harness verification — Codex Desktop (Windows)",
+      "status": "PASS",
+      "passed": true,
+      "evidence": {
+        "leak_detected": true,
+        "leaked_skills": [
+          "leaked-global"
+        ],
+        "clean_isolation_verified": true,
+        "native_authority_guard_blocked": true,
+        "delivery_payload_chars": 20431,
+        "canary_verified": true,
+        "toml_valid": true
+      },
+      "notes": ""
+    },
+    {
+      "check_id": "CHK-11",
+      "title": "Dual-Harness verification — Antigravity + Live MCP Server",
+      "status": "PASS",
+      "passed": true,
+      "evidence": {
+        "ag_isolation_verified": true,
+        "hook_payload_has_system_message": true,
+        "canary_verified": true,
+        "mcp_tools": [
+          "air_search_skills",
+          "air_load_skill",
+          "air_session_status"
+        ],
+        "mcp_search_verdict": "SELECT",
+        "mcp_search_primary": "logo-design",
+        "mcp_load_reduction_pct": 87.88,
+        "mcp_status_active_skills": 141,
+        "mcp_status_index_revision": 1
+      },
+      "notes": ""
+    }
+  ]
+}

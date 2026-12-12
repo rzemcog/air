@@ -10,7 +10,7 @@ import sys
 import tarfile
 import tempfile
 
-EXCLUDED_PARTS = {'.git', '__pycache__', '.pytest_cache', '.venv', '.ruff_cache', 'src', 'tests', 'skills-manager (draft)'}
+EXCLUDED_PARTS = {'.git', '__pycache__', '.pytest_cache', '.venv', '.ruff_cache', 'src', 'tests', 'evals', 'skills-manager (draft)'}
 EXCLUDED_NAMES = {'pyproject.toml'}
 
 root = Path(__file__).resolve().parents[1]

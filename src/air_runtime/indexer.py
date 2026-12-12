@@ -55,15 +55,37 @@ def _extract_domain_tags(pkg: SkillPackage) -> list[str]:
     return out
 
 
+_STOPWORDS = frozenset(
+    {
+        # English function words
+        "a", "an", "the", "is", "are", "was", "were", "be", "been", "being",
+        "of", "on", "in", "to", "for", "with", "by", "from", "at", "as",
+        "or", "and", "not", "no", "what", "which", "who", "whom", "how",
+        "when", "where", "why", "this", "that", "these", "those", "it", "its",
+        "do", "does", "did", "can", "could", "would", "should", "will", "into",
+        "about", "between", "two", "three", "explain", "difference", "write",
+        # Russian function words
+        "и", "в", "во", "на", "по", "с", "со", "к", "ко", "от", "до", "из",
+        "за", "для", "при", "без", "над", "под", "про", "о", "об", "не", "ни",
+        "но", "а", "или", "ли", "же", "бы", "что", "как", "где", "когда",
+        "почему", "зачем", "кто", "это", "то", "все", "всё", "так", "уже",
+        "ещё", "еще", "нужны", "нужен", "нужна", "нужно", "сделай", "сделать",
+        "напиши", "объясни", "посчитай", "нового",
+    }
+)
+
+
 def _escape_fts5_query(query: str) -> str:
     """Convert arbitrary RU/EN user query into a safe FTS5 MATCH expression."""
     cleaned = _DOLLAR_SKILL_RE.sub(r"\1", query)
     tokens = _TOKEN_RE.findall(cleaned)
     if not tokens:
         return ""
+    content_tokens = [t for t in tokens if t.lower() not in _STOPWORDS]
+    effective_tokens = content_tokens if content_tokens else tokens
     terms: list[str] = []
     seen: set[str] = set()
-    for tok in tokens:
+    for tok in effective_tokens:
         low = tok.lower()
         if low in seen:
             continue
@@ -634,6 +656,8 @@ class SkillIndex:
             dense_info = dense_ranks.get(sid)
             if dense_info is not None:
                 rrf_score += 1.0 / (_RRF_K + dense_info[0])
+                if dense_info[1] >= 0.50:
+                    rrf_score += (dense_info[1] - 0.50) * 0.15
                 matched_via.append("dense")
 
             if is_exact:

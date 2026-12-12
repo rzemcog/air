@@ -23,7 +23,7 @@ from .models import (
 from .registry import SkillNotFoundError, SkillsRegistry
 
 _DEFAULT_ABSTAIN_THRESHOLD = 0.014
-_DEFAULT_MIN_DENSE_SIMILARITY = 0.35
+_DEFAULT_MIN_DENSE_SIMILARITY = 0.50
 _MAX_SUPPORTING = 2
 
 
@@ -335,12 +335,11 @@ class SelectionGate:
         top_cand, top_pkg, top_pref = deduped[0]
         if not top_cand.exact_match and not top_pref:
             below_rrf = top_cand.score < threshold
-            weak_dense_only = (
-                top_cand.lexical_rank is None
-                and top_cand.dense_score is not None
+            weak_dense = (
+                top_cand.dense_score is not None
                 and top_cand.dense_score < self.min_dense_similarity
             )
-            if below_rrf or weak_dense_only:
+            if below_rrf or weak_dense:
                 trace_events.append(
                     TraceEvent(
                         trace_id=uuid.uuid4().hex,
@@ -436,8 +435,7 @@ class SelectionGate:
             # Only include supporting if it actually passes relevance or is policy-preferred
             if not is_pref and not cand.exact_match:
                 if cand.score < threshold or (
-                    cand.lexical_rank is None
-                    and cand.dense_score is not None
+                    cand.dense_score is not None
                     and cand.dense_score < self.min_dense_similarity
                 ):
                     rejected.append({"skill_id": cand.skill_id, "reason": "below_supporting_threshold"})
