@@ -281,7 +281,10 @@ class TestAIRMcpServer(unittest.TestCase):
             self.assertIn("tools", lines[0]["result"]["capabilities"])
 
             tools = [t["name"] for t in lines[1]["result"]["tools"]]
-            self.assertEqual(tools, ["air_search_skills", "air_load_skill", "air_session_status"])
+            self.assertEqual(
+                tools,
+                ["air_search_skills", "air_load_skill", "air_session_status", "air_sync_skills"],
+            )
 
             search_payload = json.loads(lines[2]["result"]["content"][0]["text"])
             self.assertEqual(search_payload["verdict"], "SELECT")
@@ -317,7 +320,7 @@ class TestAIRMcpServer(unittest.TestCase):
             self.assertEqual(len(body_part), declared_len)
             parsed = json.loads(body_part.decode("utf-8"))
             self.assertEqual(parsed["id"], 10)
-            self.assertEqual(len(parsed["result"]["tools"]), 3)
+            self.assertEqual(len(parsed["result"]["tools"]), 4)
 
 
 if __name__ == "__main__":

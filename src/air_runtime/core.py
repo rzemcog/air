@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import re
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Sequence
@@ -17,13 +19,70 @@ from .models import (
     SkillState,
     TraceStage,
 )
+from .parser import compute_dir_hash, parse_yaml_frontmatter
 from .registry import SkillNotFoundError, SkillsRegistry
 from .selection_gate import SelectionDecision, SelectionGate
 from .session import RecoveryPlan, SessionState, SessionStateStore, TraceLogger
 
 
+_SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+
+
 def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _bump_patch_version(version: str) -> str:
+    """Increment the patch component of a semver string, or append '.1'."""
+    cleaned = version.strip()
+    if not cleaned:
+        return "0.1.1"
+    match = _SEMVER_RE.fullmatch(cleaned)
+    if match:
+        major, minor, patch = match.groups()
+        return f"{major}.{minor}.{int(patch) + 1}"
+    return f"{cleaned}.1"
+
+
+@dataclass(frozen=True)
+class DirSyncSummary:
+    """Summary of a lazy mtime/hash source-directory synchronization."""
+
+    checked_dirs: int = 0
+    unchanged: int = 0
+    updated_active: list[str] = field(default_factory=list)
+    new_staged: list[str] = field(default_factory=list)
+    new_activated: list[str] = field(default_factory=list)
+    errors: list[dict[str, str]] = field(default_factory=list)
+    skipped_by_throttle: bool = False
+    index_sync: SyncReport | None = None
+    elapsed_ms: float = 0.0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "checked_dirs": self.checked_dirs,
+            "unchanged": self.unchanged,
+            "updated_active": list(self.updated_active),
+            "new_staged": list(self.new_staged),
+            "new_activated": list(self.new_activated),
+            "errors": list(self.errors),
+            "skipped_by_throttle": self.skipped_by_throttle,
+            "index_sync": (
+                {
+                    "indexed": self.index_sync.indexed,
+                    "updated": self.index_sync.updated,
+                    "removed": self.index_sync.removed,
+                    "reembedded": self.index_sync.reembedded,
+                    "embedding_status": self.index_sync.embedding_status,
+                    "embedding_model": self.index_sync.embedding_model,
+                    "index_revision": self.index_sync.index_revision,
+                    "error_detail": self.index_sync.error_detail,
+                }
+                if self.index_sync is not None
+                else None
+            ),
+            "elapsed_ms": round(self.elapsed_ms, 2),
+        }
 
 
 @dataclass(frozen=True)
@@ -120,12 +179,20 @@ class AIRCore:
         use_embeddings: bool = True,
         policies: Sequence[PolicyRule] = (),
         abstain_threshold: float | None = None,
+        source_skills_dir: Path | str | None = None,
+        auto_sync_interval_sec: float = 5.0,
     ) -> None:
         self.workspace_dir = Path(workspace_dir).resolve()
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
         self.ollama_url = ollama_url
         self.ollama_model = ollama_model
         self.use_embeddings = bool(use_embeddings)
+        self.source_skills_dir: Path | None = (
+            Path(source_skills_dir).resolve() if source_skills_dir is not None else None
+        )
+        self.auto_sync_interval_sec = float(auto_sync_interval_sec)
+        self._last_source_scan_ts: float | None = None
+        self._dir_stat_cache: dict[str, tuple[int, int]] = {}
 
         self.embed_client = OllamaEmbedClient(base_url=ollama_url, model=ollama_model)
         self.registry = SkillsRegistry(self.workspace_dir)
@@ -144,6 +211,174 @@ class AIRCore:
         """Incrementally synchronize the search index from SkillsRegistry."""
         embed_flag = self.use_embeddings if use_embeddings is None else bool(use_embeddings)
         return self.index.sync_from_registry(self.registry, use_embeddings=embed_flag)
+
+    @staticmethod
+    def _stat_skill_dir(skill_dir: Path) -> tuple[int, int]:
+        """Compute fast (file_count, max_mtime_ns) over SKILL.md and references/*.md."""
+        file_count = 0
+        max_mtime_ns = 0
+
+        skill_md = skill_dir / "SKILL.md"
+        if skill_md.is_file():
+            st = skill_md.stat()
+            file_count += 1
+            max_mtime_ns = max(max_mtime_ns, st.st_mtime_ns)
+
+        refs_dir = skill_dir / "references"
+        if refs_dir.is_dir():
+            for ref_file in refs_dir.rglob("*.md"):
+                if ref_file.is_file():
+                    st = ref_file.stat()
+                    file_count += 1
+                    max_mtime_ns = max(max_mtime_ns, st.st_mtime_ns)
+
+        return file_count, max_mtime_ns
+
+    def _next_available_patch_version(self, skill_id: str, base_version: str) -> str:
+        candidate = _bump_patch_version(base_version)
+        while True:
+            try:
+                self.registry.get_skill(skill_id, version=candidate)
+                candidate = _bump_patch_version(candidate)
+            except SkillNotFoundError:
+                return candidate
+
+    def sync_from_source_dir(
+        self,
+        source_dir: Path | str | None = None,
+        *,
+        skill_id: str | None = None,
+        trust_new: bool = False,
+        force: bool = False,
+        dry_run: bool = False,
+        use_embeddings: bool | None = None,
+    ) -> DirSyncSummary:
+        """Lazily scan a source skills directory and sync changed/new skills into registry and index."""
+        t0 = time.perf_counter()
+        target_root = (
+            Path(source_dir).resolve() if source_dir is not None else self.source_skills_dir
+        )
+        if target_root is None or not target_root.exists() or not target_root.is_dir():
+            return DirSyncSummary(elapsed_ms=(time.perf_counter() - t0) * 1000.0)
+
+        now_mono = time.monotonic()
+        if (
+            not force
+            and not skill_id
+            and self._last_source_scan_ts is not None
+            and (now_mono - self._last_source_scan_ts) < self.auto_sync_interval_sec
+        ):
+            return DirSyncSummary(
+                skipped_by_throttle=True,
+                elapsed_ms=(time.perf_counter() - t0) * 1000.0,
+            )
+
+        candidate_dirs: list[Path] = []
+        if skill_id:
+            direct = target_root / skill_id
+            if direct.is_dir() and (direct / "SKILL.md").is_file():
+                candidate_dirs.append(direct)
+            else:
+                for entry in sorted(target_root.iterdir(), key=lambda p: p.name):
+                    if entry.is_dir() and not entry.name.startswith(".") and (entry / "SKILL.md").is_file():
+                        candidate_dirs.append(entry)
+        else:
+            for entry in sorted(target_root.iterdir(), key=lambda p: p.name):
+                if entry.is_dir() and not entry.name.startswith(".") and (entry / "SKILL.md").is_file():
+                    candidate_dirs.append(entry)
+
+        checked_dirs = 0
+        unchanged = 0
+        updated_active: list[str] = []
+        new_staged: list[str] = []
+        new_activated: list[str] = []
+        errors: list[dict[str, str]] = []
+
+        for skill_dir in candidate_dirs:
+            cache_key = str(skill_dir.resolve())
+            try:
+                stat_fp = self._stat_skill_dir(skill_dir)
+                if not force and self._dir_stat_cache.get(cache_key) == stat_fp:
+                    if skill_id:
+                        fm, _ = parse_yaml_frontmatter((skill_dir / "SKILL.md").read_text(encoding="utf-8"))
+                        resolved_sid = str(fm.get("skill_id") or fm.get("name") or skill_dir.name).strip()
+                        if resolved_sid != skill_id and skill_dir.name != skill_id:
+                            continue
+                    checked_dirs += 1
+                    unchanged += 1
+                    continue
+
+                fm, _ = parse_yaml_frontmatter((skill_dir / "SKILL.md").read_text(encoding="utf-8"))
+                sid = str(fm.get("skill_id") or fm.get("name") or skill_dir.name).strip() or skill_dir.name
+                if skill_id and sid != skill_id and skill_dir.name != skill_id:
+                    continue
+
+                checked_dirs += 1
+                content_hash, _ = compute_dir_hash(skill_dir)
+
+                try:
+                    existing_pkg = self.registry.get_skill(sid)
+                except SkillNotFoundError:
+                    existing_pkg = None
+
+                if existing_pkg is not None:
+                    if existing_pkg.content_hash == content_hash:
+                        unchanged += 1
+                    elif existing_pkg.state == SkillState.ACTIVE:
+                        next_ver = self._next_available_patch_version(sid, existing_pkg.version)
+                        self.registry.import_skill(
+                            skill_dir,
+                            skill_id=sid,
+                            version=next_ver,
+                            activate=True,
+                            dry_run=dry_run,
+                        )
+                        updated_active.append(sid)
+                    else:
+                        # Respect non-active lifecycle states (staged/stale/archived)
+                        unchanged += 1
+                else:
+                    if trust_new:
+                        self.registry.import_skill(
+                            skill_dir,
+                            skill_id=sid,
+                            activate=True,
+                            dry_run=dry_run,
+                        )
+                        new_activated.append(sid)
+                    else:
+                        self.registry.import_skill(
+                            skill_dir,
+                            skill_id=sid,
+                            activate=False,
+                            dry_run=dry_run,
+                        )
+                        new_staged.append(sid)
+
+                if not dry_run:
+                    self._dir_stat_cache[cache_key] = stat_fp
+            except Exception as exc:
+                checked_dirs += 1
+                errors.append({"skill_dir": str(skill_dir), "error": str(exc)})
+
+        if not dry_run and not skill_id:
+            self._last_source_scan_ts = time.monotonic()
+
+        index_sync: SyncReport | None = None
+        if (updated_active or new_activated) and not dry_run:
+            index_sync = self.sync(use_embeddings=use_embeddings)
+
+        return DirSyncSummary(
+            checked_dirs=checked_dirs,
+            unchanged=unchanged,
+            updated_active=updated_active,
+            new_staged=new_staged,
+            new_activated=new_activated,
+            errors=errors,
+            skipped_by_throttle=False,
+            index_sync=index_sync,
+            elapsed_ms=(time.perf_counter() - t0) * 1000.0,
+        )
 
     def search(
         self,
@@ -522,6 +757,9 @@ class AIRCore:
 
         return {
             "workspace_dir": str(self.workspace_dir),
+            "source_skills_dir": (
+                str(self.source_skills_dir) if self.source_skills_dir is not None else None
+            ),
             "registry": counts,
             "index": {
                 "index_revision": index_revision,

@@ -75,6 +75,36 @@ _TOOLS_SCHEMA: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "air_sync_skills",
+        "description": (
+            "Synchronize skills from the configured source_skills_dir into the registry and search index."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "skill_id": {
+                    "type": "string",
+                    "description": "Optional specific skill identifier to sync",
+                },
+                "trust_new": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Activate newly discovered skills instead of leaving them staged",
+                },
+                "force": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "Bypass throttle and mtime cache to force re-hashing",
+                },
+                "dry_run": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Preview sync changes without writing to registry or index",
+                },
+            },
+        },
+    },
 ]
 
 
@@ -175,6 +205,8 @@ class AIRMcpServer:
                 payload = self._tool_load_skill(args)
             elif name == "air_session_status":
                 payload = self._tool_session_status(args)
+            elif name == "air_sync_skills":
+                payload = self._tool_sync_skills(args)
             else:
                 return {
                     "content": [{"type": "text", "text": json.dumps({"error": f"Unknown tool: {name}"})}],
@@ -210,6 +242,10 @@ class AIRMcpServer:
         top_k = int(args.get("top_k") or 5)
         allow_fts_fallback = bool(args.get("allow_fts_fallback", True))
 
+        sync_summary = None
+        if self.core.source_skills_dir is not None:
+            sync_summary = self.core.sync_from_source_dir(trust_new=False, force=False)
+
         search_res, decision = self.core.search(
             query=query,
             top_k=top_k,
@@ -231,7 +267,7 @@ class AIRMcpServer:
             }
             for c in search_res.candidates
         ]
-        return {
+        response: dict[str, Any] = {
             "verdict": decision.outcome.value,
             "search_status": search_res.status,
             "degraded_mode": decision.degraded_mode,
@@ -259,6 +295,18 @@ class AIRMcpServer:
             "escalation_skill": decision.escalation_skill,
             "escalation_reason": decision.escalation_reason,
         }
+        if sync_summary is not None and (
+            sync_summary.updated_active
+            or sync_summary.new_staged
+            or sync_summary.new_activated
+        ):
+            response["auto_sync"] = {
+                "updated_active": list(sync_summary.updated_active),
+                "new_staged": list(sync_summary.new_staged),
+                "new_activated": list(sync_summary.new_activated),
+                "elapsed_ms": round(sync_summary.elapsed_ms, 2),
+            }
+        return response
 
     def _tool_load_skill(self, args: dict[str, Any]) -> dict[str, Any]:
         skill_id = str(args.get("skill_id") or "").strip()
@@ -328,6 +376,26 @@ class AIRMcpServer:
             "embeddings": core_status["embeddings"],
             "registry": core_status["registry"],
         }
+
+    def _tool_sync_skills(self, args: dict[str, Any]) -> dict[str, Any]:
+        raw_skill_id = args.get("skill_id")
+        skill_id = str(raw_skill_id).strip() if raw_skill_id else None
+        trust_new = bool(args.get("trust_new", False))
+        force = bool(args.get("force", True))
+        dry_run = bool(args.get("dry_run", False))
+        summary = self.core.sync_from_source_dir(
+            skill_id=skill_id or None,
+            trust_new=trust_new,
+            force=force,
+            dry_run=dry_run,
+        )
+        payload = summary.to_dict()
+        payload["source_skills_dir"] = (
+            str(self.core.source_skills_dir)
+            if self.core.source_skills_dir is not None
+            else None
+        )
+        return payload
 
     def serve_stdio(
         self,

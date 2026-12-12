@@ -38,6 +38,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Registry/workspace root directory (default: .air-registry)",
     )
     parser.add_argument(
+        "--source-dir",
+        default=None,
+        help="Optional source skills directory for lazy auto-sync and sync-dir",
+    )
+    parser.add_argument(
         "--ollama-url",
         default="http://127.0.0.1:11434",
         help="Ollama base URL (default: http://127.0.0.1:11434)",
@@ -100,6 +105,22 @@ def build_parser() -> argparse.ArgumentParser:
     sync_p = sub.add_parser("sync", parents=[common], help="Synchronize search index from registry")
     sync_p.add_argument("--no-embeddings", dest="sync_no_embeddings", action="store_true")
 
+    sync_dir_p = sub.add_parser(
+        "sync-dir",
+        parents=[common],
+        help="Synchronize skills from a source directory into registry and index",
+    )
+    sync_dir_p.add_argument("target_source_dir", metavar="source_dir", nargs="?", default=None, help="Source skills directory")
+    sync_dir_p.add_argument("--skill-id", default=None, help="Sync only a specific skill_id")
+    sync_dir_p.add_argument(
+        "--trust-new",
+        action="store_true",
+        help="Activate newly discovered skills instead of staging them",
+    )
+    sync_dir_p.add_argument("--force", action="store_true", help="Bypass throttle and mtime cache")
+    sync_dir_p.add_argument("--dry-run", action="store_true", help="Preview changes without writing")
+    sync_dir_p.add_argument("--no-embeddings", dest="sync_dir_no_embeddings", action="store_true")
+
     route_p = sub.add_parser("route", parents=[common], help="Route a query, gate selection, and selectively load")
     route_p.add_argument("query", help="User query")
     route_p.add_argument("--session-id", default="default")
@@ -142,6 +163,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         ollama_url=args.ollama_url,
         ollama_model=args.ollama_model,
         use_embeddings=use_embeddings,
+        source_skills_dir=Path(args.source_dir) if args.source_dir else None,
     )
     registry = core.registry
 
@@ -232,6 +254,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             "error_detail": report.error_detail,
         }
         _print_output(payload, as_json=as_json)
+        return 0
+
+    if args.command == "sync-dir":
+        embed_flag = use_embeddings and not bool(getattr(args, "sync_dir_no_embeddings", False))
+        summary = core.sync_from_source_dir(
+            source_dir=Path(args.target_source_dir) if args.target_source_dir else None,
+            skill_id=args.skill_id,
+            trust_new=bool(args.trust_new),
+            force=bool(args.force),
+            dry_run=bool(args.dry_run),
+            use_embeddings=embed_flag,
+        )
+        _print_output(summary.to_dict(), as_json=as_json)
         return 0
 
     if args.command == "route":

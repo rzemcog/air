@@ -1,6 +1,6 @@
 """AIR Core runtime models, parser, and SQLite-backed Skills Registry."""
 
-from .core import AIRCore, RuntimeTurnResult
+from .core import AIRCore, DirSyncSummary, RuntimeTurnResult
 from .embeddings import (
     EmbedResult,
     EmbeddingUnavailableError,
@@ -46,6 +46,7 @@ __all__ = [
     "AIRCore",
     "AIRMcpServer",
     "AgentProfile",
+    "DirSyncSummary",
     "EmbedResult",
     "EmbeddingUnavailableError",
     "LifecycleEvent",
