@@ -199,3 +199,67 @@ class TestWave4BArmCGate(unittest.TestCase):
                 ]
             )
             self.assertEqual(rc_route, 0)
+
+    def test_gate_min_module_dense_score_selects_strong_module_match(self) -> None:
+        gate = SelectionGate(
+            abstain_threshold=0.015,
+            min_dense_similarity=0.50,
+            min_module_dense_score=0.55,
+        )
+        cand = SearchCandidate(
+            skill_id="strong-module-skill",
+            version="1.0.0",
+            name="strong-module-skill",
+            description="Monolithic/reference module match",
+            state=SkillState.ACTIVE,
+            score=0.04,
+            dense_rank=4,
+            dense_score=0.38,
+            best_module_dense_score=0.61,
+            matched_via=["dense", "module"],
+        )
+        sr = SearchResult(
+            status="ok",
+            candidates=[cand],
+            error_detail=None,
+            index_revision=1,
+            embedding_model="mock-bge-m3",
+            latency_ms=1.0,
+        )
+        decision = gate.select(sr)
+        self.assertEqual(decision.outcome, SelectionOutcome.SELECT)
+        self.assertIsNotNone(decision.primary)
+        self.assertEqual(decision.primary.skill_id, "strong-module-skill")
+
+    def test_gate_min_module_dense_score_rejects_noisy_module_match(self) -> None:
+        gate = SelectionGate(
+            abstain_threshold=0.015,
+            min_dense_similarity=0.50,
+            min_module_dense_score=0.55,
+        )
+        cand = SearchCandidate(
+            skill_id="noisy-module-skill",
+            version="1.0.0",
+            name="noisy-module-skill",
+            description="Noisy module chunk match",
+            state=SkillState.ACTIVE,
+            score=0.04,
+            dense_rank=2,
+            dense_score=0.35,
+            best_module_dense_score=0.50,
+            matched_via=["dense", "module"],
+        )
+        sr = SearchResult(
+            status="ok",
+            candidates=[cand],
+            error_detail=None,
+            index_revision=1,
+            embedding_model="mock-bge-m3",
+            latency_ms=1.0,
+        )
+        decision = gate.select(sr)
+        self.assertEqual(decision.outcome, SelectionOutcome.NO_SKILL_NEEDED)
+        self.assertEqual(len(decision.rejection_reasons), 1)
+        rej = decision.rejection_reasons[0]
+        self.assertEqual(rej["reason"], "below_dense_threshold")
+        self.assertAlmostEqual(rej["min_module_dense_score"], 0.55, places=6)

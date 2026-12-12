@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from .core import AIRCore
+from .hermes_bridge import HermesProposalBridge
 from .mcp_server import AIRMcpServer
 from .models import SkillState, TraceStage
 
@@ -184,6 +185,22 @@ def build_parser() -> argparse.ArgumentParser:
     eval_p = sub.add_parser("eval-policy", parents=[common], help="Evaluate Schema v1 policies against facts JSON")
     eval_p.add_argument("--facts-json", required=True, help="JSON object of typed facts")
     eval_p.add_argument("--host-denied", action="store_true", help="Set host_authorized=False")
+
+    h_scan = sub.add_parser(
+        "hermes-scan",
+        parents=[common],
+        help="Read-only scan of a Hermes home/skills directory for staging proposals",
+    )
+    h_scan.add_argument("--hermes-home", default=None, help="Path to Hermes home or skills directory")
+
+    h_stage = sub.add_parser(
+        "hermes-stage",
+        parents=[common],
+        help="Stage Hermes skill proposals into AIR STAGED lifecycle (never ACTIVE)",
+    )
+    h_stage.add_argument("--hermes-home", default=None, help="Path to Hermes home or skills directory")
+    h_stage.add_argument("--skill-id", default=None, help="Stage only the proposal matching skill_id")
+    h_stage.add_argument("--dry-run", action="store_true", help="Preview staging without writing")
 
     sub.add_parser("mcp-serve", parents=[common], help="Run stdio JSON-RPC 2.0 MCP server")
 
@@ -390,6 +407,64 @@ def main(argv: Sequence[str] | None = None) -> int:
             host_authorized=not bool(args.host_denied),
         )
         _print_output(result.to_dict(), as_json=as_json)
+        return 0
+
+    if args.command in ("hermes-scan", "hermes-stage"):
+        hermes_home = (
+            Path(args.hermes_home)
+            if args.hermes_home
+            else Path.home() / "AppData" / "Local" / "hermes"
+        )
+        skills_dir = (
+            hermes_home / "skills"
+            if (hermes_home / "skills").is_dir()
+            else hermes_home
+        )
+        profile_name = hermes_home.name or "default"
+        bridge = HermesProposalBridge()
+        proposals = bridge.scan_hermes_profile(skills_dir, profile_name)
+
+        if args.command == "hermes-scan":
+            payload = {
+                "hermes_home": str(hermes_home),
+                "skills_dir": str(skills_dir),
+                "count": len(proposals),
+                "proposals": [p.to_dict() for p in proposals],
+            }
+            _print_output(payload, as_json=as_json)
+            return 0
+
+        if args.skill_id:
+            proposals = [p for p in proposals if p.skill_id == args.skill_id]
+            if not proposals:
+                _print_output(
+                    {
+                        "hermes_home": str(hermes_home),
+                        "skills_dir": str(skills_dir),
+                        "error": f"No Hermes proposal found for skill_id={args.skill_id!r}",
+                        "staged_count": 0,
+                        "results": [],
+                    },
+                    as_json=as_json,
+                )
+                return 1
+
+        results = [
+            bridge.stage_proposal_into_air(
+                prop,
+                registry,
+                dry_run=bool(args.dry_run),
+            )
+            for prop in proposals
+        ]
+        payload = {
+            "hermes_home": str(hermes_home),
+            "skills_dir": str(skills_dir),
+            "dry_run": bool(args.dry_run),
+            "staged_count": len(results),
+            "results": results,
+        }
+        _print_output(payload, as_json=as_json)
         return 0
 
     if args.command == "mcp-serve":

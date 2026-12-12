@@ -311,6 +311,38 @@ class TestTwoLevelAndEnrichment(unittest.TestCase):
             core = AIRCore(tmp_path / "core_ws", use_embeddings=False)
             self.assertIs(core.loader.index, core.index)
 
+    def test_import_skill_persists_enriched_metadata_across_registry_reopen(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            skills_root = tmp_path / "skills"
+            sdir = _write_skill(
+                skills_root,
+                "persisted-enrich",
+                "Video transcoding skill",
+                (
+                    "# Overview\n"
+                    "Use ffmpeg for transcoding. See [codecs](references/codecs.md).\n"
+                    "## Troubleshooting\n"
+                    "Do not use for audio-only podcasts.\n"
+                ),
+                refs={"codecs.md": "# Codecs\nH264 and VP9 notes.\n"},
+            )
+            ws = tmp_path / "air_ws"
+            reg1 = SkillsRegistry(ws)
+            reg1.import_skill(sdir, activate=True)
+
+            # Reopen SkillsRegistry from disk to verify persistence in registry.sqlite
+            reg2 = SkillsRegistry(ws)
+            persisted = reg2.get_enriched_metadata("persisted-enrich")
+            self.assertIsNotNone(persisted)
+            assert persisted is not None
+            self.assertEqual(persisted["skill_id"], "persisted-enrich")
+            self.assertIn("ffmpeg", persisted["tool_hints"])
+            self.assertIn("references/codecs.md", persisted["reference_links"])
+            self.assertIn("Overview", persisted["heading_aliases"])
+            self.assertEqual(len(persisted["negative_cues"]), 1)
+            self.assertTrue(persisted["source_skill_hash"].startswith("sha256:"))
+
 
 if __name__ == "__main__":
     unittest.main()

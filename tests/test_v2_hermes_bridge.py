@@ -268,6 +268,96 @@ class TestHermesProposalBridge(unittest.TestCase):
             self.assertEqual(manifest_stat_after.st_mtime_ns, manifest_stat_before.st_mtime_ns)
             self.assertEqual(manifest_stat_after.st_size, manifest_stat_before.st_size)
 
+    def test_cli_hermes_scan_and_hermes_stage_on_fixture(self) -> None:
+        import contextlib
+        import io
+        from air_runtime.cli import main as cli_main
+
+        paths = self._build_synthetic_profile()
+        before_bytes = paths["patched_md"].read_bytes()
+        air_root = self.root / "air_cli_ws"
+        hermes_home = self.root / "hermes"
+
+        # 1. hermes-scan --json (strictly read-only)
+        buf_scan = io.StringIO()
+        with contextlib.redirect_stdout(buf_scan):
+            rc_scan = cli_main(
+                [
+                    "--root",
+                    str(air_root),
+                    "--no-embeddings",
+                    "hermes-scan",
+                    "--hermes-home",
+                    str(hermes_home),
+                    "--json",
+                ]
+            )
+        self.assertEqual(rc_scan, 0)
+        scan_out = json.loads(buf_scan.getvalue())
+        self.assertEqual(scan_out["count"], 4)
+        scanned_ids = {p["skill_id"] for p in scan_out["proposals"]}
+        self.assertEqual(
+            scanned_ids,
+            {"patched-bundled", "authored-skill", "my-derived-hermes", "mystery-skill"},
+        )
+
+        # 2. hermes-stage --dry-run --skill-id patched-bundled --json
+        buf_dry = io.StringIO()
+        with contextlib.redirect_stdout(buf_dry):
+            rc_dry = cli_main(
+                [
+                    "--root",
+                    str(air_root),
+                    "--no-embeddings",
+                    "hermes-stage",
+                    "--hermes-home",
+                    str(hermes_home),
+                    "--skill-id",
+                    "patched-bundled",
+                    "--dry-run",
+                    "--json",
+                ]
+            )
+        self.assertEqual(rc_dry, 0)
+        dry_out = json.loads(buf_dry.getvalue())
+        self.assertTrue(dry_out["dry_run"])
+        self.assertEqual(dry_out["staged_count"], 1)
+        self.assertEqual(dry_out["results"][0]["target_state"], SkillState.STAGED.value)
+
+        reg_check = SkillsRegistry(air_root)
+        with self.assertRaises(SkillNotFoundError):
+            reg_check.get_skill("patched-bundled", active_only=False)
+
+        # 3. hermes-stage --skill-id authored-skill --json -> STAGED, never ACTIVE
+        buf_stage = io.StringIO()
+        with contextlib.redirect_stdout(buf_stage):
+            rc_stage = cli_main(
+                [
+                    "--root",
+                    str(air_root),
+                    "--no-embeddings",
+                    "hermes-stage",
+                    "--hermes-home",
+                    str(hermes_home),
+                    "--skill-id",
+                    "authored-skill",
+                    "--json",
+                ]
+            )
+        self.assertEqual(rc_stage, 0)
+        stage_out = json.loads(buf_stage.getvalue())
+        self.assertFalse(stage_out["dry_run"])
+        self.assertEqual(stage_out["staged_count"], 1)
+        self.assertEqual(stage_out["results"][0]["target_state"], SkillState.STAGED.value)
+        self.assertFalse(stage_out["results"][0]["auto_activation_allowed"])
+
+        reg_after = SkillsRegistry(air_root)
+        with self.assertRaises(SkillNotFoundError):
+            reg_after.get_skill("authored-skill", active_only=True)
+        staged = reg_after.get_skill("authored-skill", active_only=False)
+        self.assertEqual(staged.state, SkillState.STAGED)
+        self.assertEqual(paths["patched_md"].read_bytes(), before_bytes)
+
 
 if __name__ == "__main__":
     unittest.main()

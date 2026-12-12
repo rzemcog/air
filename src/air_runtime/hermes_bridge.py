@@ -169,6 +169,20 @@ class HermesSkillProposal:
                 "trust_assessment.provenance_verified must match provenance_status == 'verified_ledger'"
             )
 
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "proposal_id": self.proposal_id,
+            "skill_id": self.skill_id,
+            "hermes_profile": self.hermes_profile,
+            "source_path": str(self.source_path),
+            "content_hash": self.content_hash,
+            "proposal_kind": self.proposal_kind,
+            "ledger_event_count": self.ledger_event_count,
+            "last_ledger_ts": self.last_ledger_ts,
+            "provenance_status": self.provenance_status,
+            "trust_assessment": asdict(self.trust_assessment),
+        }
+
 
 class HermesProposalBridge:
     """Bridge implementing Model 2: Hermes proposes into AIR staging lifecycle."""

@@ -25,6 +25,7 @@ from .registry import SkillNotFoundError, SkillsRegistry
 
 _DEFAULT_ABSTAIN_THRESHOLD = 0.014
 _DEFAULT_MIN_DENSE_SIMILARITY = 0.50
+_DEFAULT_MIN_MODULE_DENSE_SCORE = 0.55
 _MAX_SUPPORTING = 2
 
 
@@ -87,10 +88,12 @@ class SelectionGate:
         abstain_threshold: float = _DEFAULT_ABSTAIN_THRESHOLD,
         min_dense_similarity: float = _DEFAULT_MIN_DENSE_SIMILARITY,
         max_supporting: int = _MAX_SUPPORTING,
+        min_module_dense_score: float = _DEFAULT_MIN_MODULE_DENSE_SCORE,
     ) -> None:
         self.abstain_threshold = float(abstain_threshold)
         self.min_dense_similarity = float(min_dense_similarity)
         self.max_supporting = int(max_supporting)
+        self.min_module_dense_score = float(min_module_dense_score)
 
     def _fetch_pkg(
         self,
@@ -180,6 +183,8 @@ class SelectionGate:
                         "effective_dense_score": (
                             round(eff_dense, 6) if eff_dense is not None else None
                         ),
+                        "min_dense_similarity": round(self.min_dense_similarity, 6),
+                        "min_module_dense_score": round(self.min_module_dense_score, 6),
                         "lexical_rank": cand.lexical_rank,
                         "dense_rank": cand.dense_rank,
                         "exact_match": cand.exact_match,
@@ -208,6 +213,8 @@ class SelectionGate:
                 "effective_dense_score": (
                     round(eff_dense, 6) if eff_dense is not None else None
                 ),
+                "min_dense_similarity": round(self.min_dense_similarity, 6),
+                "min_module_dense_score": round(self.min_module_dense_score, 6),
                 "lexical_rank": cand.lexical_rank,
                 "dense_rank": cand.dense_rank,
             }
@@ -509,11 +516,21 @@ class SelectionGate:
         for cand, pkg, is_req, is_pref in deduped:
             if not cand.exact_match and not is_req and not is_pref:
                 below_rrf = cand.score < threshold
-                eff_dense = _effective_dense_score(cand)
-                weak_dense = (
-                    eff_dense is not None
-                    and eff_dense < self.min_dense_similarity
+                has_dense = (
+                    cand.dense_score is not None
+                    or cand.best_module_dense_score is not None
                 )
+                passes_dense = (
+                    (
+                        cand.dense_score is not None
+                        and cand.dense_score >= self.min_dense_similarity
+                    )
+                    or (
+                        cand.best_module_dense_score is not None
+                        and cand.best_module_dense_score >= self.min_module_dense_score
+                    )
+                )
+                weak_dense = has_dense and not passes_dense
                 if below_rrf or weak_dense:
                     reason = "below_dense_threshold" if weak_dense else "below_rrf_threshold"
                     rejected.append(_reject_entry(cand, reason))

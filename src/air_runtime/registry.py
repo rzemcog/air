@@ -8,8 +8,11 @@ import sqlite3
 import subprocess
 import uuid
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Iterator, Sequence
+
+from .enrichment import EnrichedMetadata, enrich_skill_deterministic
 
 from .models import (
     LifecycleEvent,
@@ -195,6 +198,15 @@ class SkillsRegistry:
                     rolled_back_version TEXT NOT NULL,
                     rolled_back_at TEXT NOT NULL,
                     PRIMARY KEY (skill_id, content_hash)
+                );
+
+                CREATE TABLE IF NOT EXISTS enriched_metadata (
+                    skill_id TEXT NOT NULL,
+                    version TEXT NOT NULL,
+                    content_hash TEXT NOT NULL,
+                    enriched_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (skill_id, version)
                 );
                 """
             )
@@ -572,6 +584,17 @@ class SkillsRegistry:
                     action="import",
                     reason=f"Imported from {resolved_source_uri}",
                     actor=actor,
+                )
+
+                pkg_for_enrich = (
+                    pkg
+                    if pkg.skill_id == resolved_skill_id
+                    else replace(pkg, skill_id=resolved_skill_id)
+                )
+                self._save_enriched_metadata_in_conn(
+                    conn,
+                    enrich_skill_deterministic(pkg_for_enrich),
+                    version=resolved_version,
                 )
 
                 if scan_summary is not None:
@@ -1180,6 +1203,99 @@ class SkillsRegistry:
             msg = f"Skill not found: {skill_id}" + (f"@{version}" if version else "")
             raise SkillNotFoundError(msg)
         return self._row_to_skill_package(row)
+
+    def _resolve_enriched_version_in_conn(
+        self, conn: sqlite3.Connection, skill_id: str
+    ) -> str | None:
+        row = conn.execute(
+            "SELECT active_version FROM active_versions WHERE skill_id = ?",
+            (skill_id,),
+        ).fetchone()
+        if row is not None:
+            return str(row["active_version"])
+        row = conn.execute(
+            """
+            SELECT version FROM skill_versions
+            WHERE skill_id = ?
+            ORDER BY created_at DESC
+            LIMIT 1
+            """,
+            (skill_id,),
+        ).fetchone()
+        if row is not None:
+            return str(row["version"])
+        return None
+
+    def _save_enriched_metadata_in_conn(
+        self,
+        conn: sqlite3.Connection,
+        enriched: EnrichedMetadata,
+        version: str,
+    ) -> None:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO enriched_metadata (
+                skill_id, version, content_hash, enriched_json, updated_at
+            ) VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                enriched.skill_id,
+                version,
+                enriched.source_skill_hash,
+                json.dumps(enriched.to_dict(), ensure_ascii=False),
+                utc_now_iso(),
+            ),
+        )
+
+    def save_enriched_metadata(
+        self, enriched: EnrichedMetadata, version: str | None = None
+    ) -> None:
+        """Persist deterministic EnrichedMetadata for a skill version."""
+        with self._connect() as conn:
+            resolved_version = version or self._resolve_enriched_version_in_conn(
+                conn, enriched.skill_id
+            )
+            if resolved_version is None:
+                resolved_version = "0.0.0"
+            self._save_enriched_metadata_in_conn(conn, enriched, resolved_version)
+
+    def get_enriched_metadata(
+        self, skill_id: str, version: str | None = None
+    ) -> dict[str, Any] | None:
+        """Return persisted enriched metadata dict for a skill version (active/latest if version is None)."""
+        with self._connect() as conn:
+            if version is not None:
+                row = conn.execute(
+                    """
+                    SELECT enriched_json FROM enriched_metadata
+                    WHERE skill_id = ? AND version = ?
+                    """,
+                    (skill_id, version),
+                ).fetchone()
+            else:
+                resolved_version = self._resolve_enriched_version_in_conn(conn, skill_id)
+                row = None
+                if resolved_version is not None:
+                    row = conn.execute(
+                        """
+                        SELECT enriched_json FROM enriched_metadata
+                        WHERE skill_id = ? AND version = ?
+                        """,
+                        (skill_id, resolved_version),
+                    ).fetchone()
+                if row is None:
+                    row = conn.execute(
+                        """
+                        SELECT enriched_json FROM enriched_metadata
+                        WHERE skill_id = ?
+                        ORDER BY updated_at DESC
+                        LIMIT 1
+                        """,
+                        (skill_id,),
+                    ).fetchone()
+        if row is None:
+            return None
+        return json.loads(row["enriched_json"])
 
     def list_skills(self, include_archived: bool = False) -> list[SkillPackage]:
         """List skills (active version if present, otherwise latest version per skill_id)."""
