@@ -217,16 +217,25 @@ class CodexDesktopAdapter(BaseHostAdapter):
         workspace_dir: str | Path,
         source_dir: str | Path | None = None,
         pythonpath: str | Path | None = None,
+        source_dirs: Sequence[Path | str] | None = None,
     ) -> str:
         """Generate read-only TOML [mcp_servers.air_skills] snippet for Codex config.toml."""
         py = _toml_escape(python_exe)
         ws = _toml_escape(workspace_dir)
-        effective_source = (
-            Path(source_dir)
-            if source_dir is not None
-            else (Path.home() / ".agents" / "skills")
-        )
-        src = _toml_escape(effective_source)
+        effective_sources: list[Path] = []
+        if source_dirs:
+            effective_sources.extend(Path(d) for d in source_dirs)
+        if source_dir is not None and Path(source_dir) not in effective_sources:
+            effective_sources.append(Path(source_dir))
+        if not effective_sources:
+            effective_sources = [Path.home() / ".agents" / "skills"]
+
+        args_items = ["-m", "air_runtime", "--root", ws]
+        for sdir in effective_sources:
+            args_items.extend(["--source-dir", _toml_escape(sdir)])
+        args_items.append("mcp-serve")
+        args_toml = ", ".join(f'"{item}"' for item in args_items)
+
         effective_pypath = (
             Path(pythonpath)
             if pythonpath is not None
@@ -236,7 +245,7 @@ class CodexDesktopAdapter(BaseHostAdapter):
         return (
             "[mcp_servers.air_skills]\n"
             f'command = "{py}"\n'
-            f'args = ["-m", "air_runtime", "--root", "{ws}", "--source-dir", "{src}", "mcp-serve"]\n\n'
+            f"args = [{args_toml}]\n\n"
             "[mcp_servers.air_skills.env]\n"
             f'PYTHONPATH = "{pypath}"\n'
             'PYTHONUTF8 = "1"\n'
@@ -248,10 +257,12 @@ class CodexDesktopAdapter(BaseHostAdapter):
         workspace_dir: str | Path,
         source_dir: str | Path | None = None,
         pythonpath: str | Path | None = None,
+        source_dirs: Sequence[Path | str] | None = None,
     ) -> str:
         return self.generate_mcp_config(
             python_exe=python_exe,
             workspace_dir=workspace_dir,
             source_dir=source_dir,
             pythonpath=pythonpath,
+            source_dirs=source_dirs,
         )

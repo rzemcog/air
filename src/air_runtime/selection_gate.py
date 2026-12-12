@@ -100,6 +100,22 @@ class SelectionGate:
         except SkillNotFoundError:
             return None
 
+    def _fetch_effective_pkg(
+        self,
+        registry: SkillsRegistry | None,
+        skill_id: str,
+        version: str | None = None,
+        active_only: bool = True,
+    ) -> SkillPackage | None:
+        if registry is None:
+            return None
+        try:
+            return registry.get_effective_skill(
+                skill_id, version=version, active_only=active_only
+            )
+        except SkillNotFoundError:
+            return None
+
     def _duplicate_key(self, cand: SearchCandidate, pkg: SkillPackage | None) -> str | None:
         if pkg is not None and isinstance(pkg.provenance, dict):
             fm = pkg.provenance.get("frontmatter", {})
@@ -173,13 +189,18 @@ class SelectionGate:
             }
 
         # 1. Policy > Skill and lifecycle eligibility check on all candidates
-        surviving: list[tuple[SearchCandidate, SkillPackage | None, bool]] = []
+        surviving: list[tuple[SearchCandidate, SkillPackage | None, bool, bool]] = []
         matched_require_rule_ids: set[str] = set()
         for cand in search_result.candidates:
-            pkg = self._fetch_pkg(registry, cand.skill_id, cand.version, active_only=False)
+            pkg = self._fetch_effective_pkg(registry, cand.skill_id, cand.version, active_only=False)
+            if pkg is None:
+                pkg = self._fetch_pkg(registry, cand.skill_id, cand.version, active_only=False)
             effective_state = pkg.state if pkg is not None else cand.state
             if cand.state != SkillState.ACTIVE or effective_state != SkillState.ACTIVE:
                 rejected.append(_reject_entry(cand, f"ineligible_state:{effective_state.value}"))
+                continue
+            if pkg is not None and bool(pkg.provenance.get("overlay_disabled", False)):
+                rejected.append(_reject_entry(cand, "overlay_disabled"))
                 continue
 
             forbid_rules: list[PolicyRule] = []
@@ -264,8 +285,9 @@ class SelectionGate:
                 rejected.append(_reject_entry(cand, "out_of_profile_disallowed"))
                 continue
 
-            is_preferred = bool(prefer_rules) or bool(require_rules)
-            surviving.append((cand, pkg, is_preferred))
+            is_required = bool(require_rules)
+            is_preferred = bool(prefer_rules)
+            surviving.append((cand, pkg, is_required, is_preferred))
 
         # 1b. Enforce REQUIRE policy rules even if the required skill was NOT in top-K results
         for rule in active_policies:
@@ -277,17 +299,28 @@ class SelectionGate:
             pat = rule.target_pattern.strip().lower()
             req_pkg: SkillPackage | None = None
             if registry is not None and pat:
-                direct = self._fetch_pkg(registry, rule.target_pattern.strip(), active_only=True)
-                if direct is not None and direct.state == SkillState.ACTIVE:
+                direct = self._fetch_effective_pkg(registry, rule.target_pattern.strip(), active_only=True)
+                if (
+                    direct is not None
+                    and direct.state == SkillState.ACTIVE
+                    and not bool(direct.provenance.get("overlay_disabled", False))
+                ):
                     req_pkg = direct
                 else:
                     for p in registry.list_skills(include_archived=False):
                         if p.state != SkillState.ACTIVE:
                             continue
-                        if fnmatch.fnmatchcase(p.skill_id.lower(), pat) or fnmatch.fnmatchcase(
-                            p.name.lower(), pat
+                        eff_p = self._fetch_effective_pkg(registry, p.skill_id, active_only=True)
+                        if (
+                            eff_p is None
+                            or eff_p.state != SkillState.ACTIVE
+                            or bool(eff_p.provenance.get("overlay_disabled", False))
                         ):
-                            req_pkg = p
+                            continue
+                        if fnmatch.fnmatchcase(eff_p.skill_id.lower(), pat) or fnmatch.fnmatchcase(
+                            eff_p.name.lower(), pat
+                        ):
+                            req_pkg = eff_p
                             break
 
             if req_pkg is None:
@@ -351,7 +384,7 @@ class SelectionGate:
                     trace_events=trace_events,
                 )
 
-            surviving.append((synth_cand, req_pkg, True))
+            surviving.append((synth_cand, req_pkg, True, False))
 
         if not surviving:
             trace_events.append(
@@ -372,22 +405,22 @@ class SelectionGate:
                 trace_events=trace_events,
             )
 
-        # 2. Sort by (policy_preferred/required, score, pinned) so pinned breaks ties without overriding relevance
-        def _rank_key(item: tuple[SearchCandidate, SkillPackage | None, bool]) -> tuple[int, float, int]:
-            cand, pkg, is_pref = item
+        # 2. Sort by (policy_required, policy_preferred, score, pinned) so REQUIRE never loses to PREFER
+        def _rank_key(item: tuple[SearchCandidate, SkillPackage | None, bool, bool]) -> tuple[int, int, float, int]:
+            cand, pkg, is_req, is_pref = item
             pinned = 1 if (pkg is not None and pkg.pinned) else 0
-            return (1 if is_pref else 0, cand.score, pinned)
+            return (1 if is_req else 0, 1 if is_pref else 0, cand.score, pinned)
 
         surviving.sort(key=_rank_key, reverse=True)
 
-        # 3. Deduplicate overlapping/duplicate skills (preferring policy-preferred, pinned, or higher-ranked)
-        deduped: list[tuple[SearchCandidate, SkillPackage | None, bool]] = []
+        # 3. Deduplicate overlapping/duplicate skills (never let non-REQUIRE suppress REQUIRE)
+        deduped: list[tuple[SearchCandidate, SkillPackage | None, bool, bool]] = []
         seen_names: dict[str, int] = {}
         seen_hashes: dict[str, int] = {}
         seen_ids: dict[str, int] = {}
         seen_dup_keys: dict[str, int] = {}
 
-        for cand, pkg, is_pref in surviving:
+        for cand, pkg, is_req, is_pref in surviving:
             norm_name = cand.name.strip().lower()
             dup_key = self._duplicate_key(cand, pkg)
             dup_idx: int | None = None
@@ -404,16 +437,28 @@ class SelectionGate:
                 dup_idx = seen_ids[dup_key[4:]]
 
             if dup_idx is not None:
-                kept_cand, kept_pkg, kept_pref = deduped[dup_idx]
+                kept_cand, kept_pkg, kept_req, kept_pref = deduped[dup_idx]
                 cand_pinned = bool(pkg is not None and pkg.pinned)
                 kept_pinned = bool(kept_pkg is not None and kept_pkg.pinned)
-                if cand_pinned and not kept_pinned and not kept_pref:
-                    deduped[dup_idx] = (cand, pkg, is_pref)
+                if (is_req and not kept_req) or (
+                    cand_pinned and not kept_pinned and not kept_pref and not kept_req
+                ):
+                    deduped[dup_idx] = (cand, pkg, is_req, is_pref)
+                    seen_ids[cand.skill_id] = dup_idx
+                    seen_names[norm_name] = dup_idx
+                    if cand.content_hash:
+                        seen_hashes[cand.content_hash] = dup_idx
+                    if dup_key:
+                        seen_dup_keys[dup_key] = dup_idx
                     suppressed_duplicates.append(
                         {
                             "skill_id": kept_cand.skill_id,
                             "kept_skill_id": cand.skill_id,
-                            "reason": "duplicate_skill_pinned_preferred",
+                            "reason": (
+                                "duplicate_skill_require_preferred"
+                                if is_req and not kept_req
+                                else "duplicate_skill_pinned_preferred"
+                            ),
                         }
                     )
                 else:
@@ -433,12 +478,12 @@ class SelectionGate:
                 seen_hashes[cand.content_hash] = new_idx
             if dup_key:
                 seen_dup_keys[dup_key] = new_idx
-            deduped.append((cand, pkg, is_pref))
+            deduped.append((cand, pkg, is_req, is_pref))
 
         # 4. Calibrated per-candidate confidence filtering (never abort list on weak rank #1)
-        eligible: list[tuple[SearchCandidate, SkillPackage | None, bool]] = []
-        for cand, pkg, is_pref in deduped:
-            if not cand.exact_match and not is_pref:
+        eligible: list[tuple[SearchCandidate, SkillPackage | None, bool, bool]] = []
+        for cand, pkg, is_req, is_pref in deduped:
+            if not cand.exact_match and not is_req and not is_pref:
                 below_rrf = cand.score < threshold
                 weak_dense = (
                     cand.dense_score is not None
@@ -448,7 +493,7 @@ class SelectionGate:
                     reason = "below_dense_threshold" if weak_dense else "below_rrf_threshold"
                     rejected.append(_reject_entry(cand, reason))
                     continue
-            eligible.append((cand, pkg, is_pref))
+            eligible.append((cand, pkg, is_req, is_pref))
 
         if not eligible:
             top_cand = deduped[0][0]
@@ -474,12 +519,13 @@ class SelectionGate:
                 trace_events=trace_events,
             )
 
-        # 5. Budget: 1 primary + 0..2 supporting (respecting dependencies & conflicts)
-        top_cand, top_pkg, top_pref = eligible[0]
-        primary = top_cand
-        selected_pkgs: list[tuple[SearchCandidate, SkillPackage | None]] = [(primary, top_pkg)]
+        # 5. Budget: REQUIRE skills placed first (never evicted by PREFER/budget), then 1 primary + 0..2 supporting
+        required_items = [(c, p) for c, p, is_req, _ in eligible if is_req]
+        other_items = [(c, p) for c, p, is_req, _ in eligible if not is_req]
+
+        selected_pkgs: list[tuple[SearchCandidate, SkillPackage | None]] = []
         supporting: list[SearchCandidate] = []
-        selected_ids = {primary.skill_id}
+        selected_ids: set[str] = set()
 
         def _conflicts_with_selected(cand_id: str, cand_pkg: SkillPackage | None) -> bool:
             cand_conflicts = set(cand_pkg.conflicts_with) if cand_pkg else set()
@@ -490,34 +536,42 @@ class SelectionGate:
                     return True
             return False
 
-        # Pull in required dependencies of primary first
+        if required_items:
+            primary, top_pkg = required_items[0]
+            selected_pkgs.append((primary, top_pkg))
+            selected_ids.add(primary.skill_id)
+            for req_cand, req_pkg in required_items[1:]:
+                if req_cand.skill_id in selected_ids:
+                    continue
+                if _conflicts_with_selected(req_cand.skill_id, req_pkg):
+                    rejected.append(_reject_entry(req_cand, "conflict_with_selected"))
+                    continue
+                supporting.append(req_cand)
+                selected_pkgs.append((req_cand, req_pkg))
+                selected_ids.add(req_cand.skill_id)
+        else:
+            primary, top_pkg = other_items[0]
+            selected_pkgs.append((primary, top_pkg))
+            selected_ids.add(primary.skill_id)
+            other_items = other_items[1:]
+
+        # Pull in required dependencies of primary next (using effective skill for real name/FORBID check)
         if top_pkg is not None and top_pkg.dependencies:
-            cand_by_id = {c.skill_id: (c, p) for c, p, _ in eligible[1:]}
+            cand_by_id = {c.skill_id: (c, p) for c, p in other_items}
             for dep_id in top_pkg.dependencies:
                 if len(supporting) >= self.max_supporting:
                     break
                 if dep_id in selected_ids:
                     continue
-                # Check if forbidden by policy
-                dummy_cand = SearchCandidate(
-                    skill_id=dep_id,
-                    version="",
-                    name=dep_id,
-                    description="",
-                    state=SkillState.ACTIVE,
-                    score=0.0,
-                )
-                if any(
-                    _modality_value(r.modality) == PolicyModality.FORBID.value
-                    and _rule_matches_candidate(r, dummy_cand)
-                    for r in active_policies
-                ):
-                    continue
                 if dep_id in cand_by_id:
                     dc, dp = cand_by_id[dep_id]
                 else:
-                    dp = self._fetch_pkg(registry, dep_id, active_only=True)
-                    if dp is None or dp.state != SkillState.ACTIVE:
+                    dp = self._fetch_effective_pkg(registry, dep_id, active_only=True)
+                    if (
+                        dp is None
+                        or dp.state != SkillState.ACTIVE
+                        or bool(dp.provenance.get("overlay_disabled", False))
+                    ):
                         continue
                     dc = SearchCandidate(
                         skill_id=dp.skill_id,
@@ -529,6 +583,24 @@ class SelectionGate:
                         matched_via=["dependency"],
                         content_hash=dp.content_hash,
                     )
+                forbid_dep = [
+                    r
+                    for r in active_policies
+                    if _modality_value(r.modality) == PolicyModality.FORBID.value
+                    and _rule_matches_candidate(r, dc)
+                ]
+                if forbid_dep:
+                    policy_blocks.append(
+                        {
+                            "skill_id": dc.skill_id,
+                            "rule_id": forbid_dep[0].rule_id,
+                            "modality": PolicyModality.FORBID.value,
+                            "source_type": _source_type_value(forbid_dep[0].source_type),
+                            "reason": forbid_dep[0].reason,
+                        }
+                    )
+                    rejected.append(_reject_entry(dc, f"policy_forbid:{forbid_dep[0].rule_id}:{forbid_dep[0].reason}"))
+                    continue
                 if _conflicts_with_selected(dc.skill_id, dp):
                     rejected.append(_reject_entry(dc, "conflict_with_selected"))
                     continue
@@ -536,8 +608,8 @@ class SelectionGate:
                 selected_pkgs.append((dc, dp))
                 selected_ids.add(dc.skill_id)
 
-        # Fill remaining supporting slots (up to max_supporting) from surviving candidates
-        for cand, pkg, is_pref in eligible[1:]:
+        # Fill remaining supporting slots (up to max_supporting) from non-required surviving candidates
+        for cand, pkg in other_items:
             if cand.skill_id in selected_ids:
                 continue
             if len(supporting) >= self.max_supporting:
@@ -551,6 +623,35 @@ class SelectionGate:
             selected_ids.add(cand.skill_id)
 
         selected = [primary] + supporting
+
+        # 6. Strict REQUIRE postcondition: every active REQUIRE rule must be satisfied in final selected set
+        for rule in active_policies:
+            if _modality_value(rule.modality) != PolicyModality.REQUIRE.value:
+                continue
+            if not any(_rule_matches_candidate(rule, sc) for sc in selected):
+                reason = (
+                    f"Required skill for policy {rule.rule_id} ({rule.target_pattern}) "
+                    "not satisfied in final selected set"
+                )
+                policy_blocks.append(
+                    {
+                        "skill_id": rule.target_pattern,
+                        "rule_id": rule.rule_id,
+                        "modality": PolicyModality.REQUIRE.value,
+                        "reason": reason,
+                    }
+                )
+                return SelectionDecision(
+                    outcome=SelectionOutcome.BLOCKED_RESOLUTION,
+                    rejected=rejected,
+                    rejection_reasons=list(rejected),
+                    suppressed_duplicates=suppressed_duplicates,
+                    policy_blocks=policy_blocks,
+                    escalation_skill="instruction-conflict-resolution",
+                    escalation_reason=reason,
+                    degraded_mode=degraded_mode,
+                    trace_events=trace_events,
+                )
         for idx, sc in enumerate(selected):
             role = "primary" if idx == 0 else f"supporting_{idx}"
             trace_events.append(

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from .adapters.base import NativeAuthorityGuard
+from .adapters.base import NativeAuthorityConflictError, NativeAuthorityGuard
 from .embeddings import OllamaEmbedClient
 from .indexer import SearchResult, SkillIndex, SyncReport
 from .loader import LoadedSkill, LoadResult, SelectiveLoader
@@ -24,7 +24,7 @@ from .models import (
     TraceStage,
 )
 from .parser import compute_dir_hash, parse_yaml_frontmatter
-from .registry import SkillNotFoundError, SkillsRegistry
+from .registry import SecurityGateError, SkillNotFoundError, SkillsRegistry
 from .selection_gate import SelectionDecision, SelectionGate
 from .session import RecoveryPlan, SessionState, SessionStateStore, TraceLogger
 
@@ -57,6 +57,7 @@ class DirSyncSummary:
     updated_active: list[str] = field(default_factory=list)
     new_staged: list[str] = field(default_factory=list)
     new_activated: list[str] = field(default_factory=list)
+    missing_sources: list[str] = field(default_factory=list)
     errors: list[dict[str, str]] = field(default_factory=list)
     skipped_by_throttle: bool = False
     index_sync: SyncReport | None = None
@@ -69,6 +70,7 @@ class DirSyncSummary:
             "updated_active": list(self.updated_active),
             "new_staged": list(self.new_staged),
             "new_activated": list(self.new_activated),
+            "missing_sources": list(self.missing_sources),
             "errors": list(self.errors),
             "skipped_by_throttle": self.skipped_by_throttle,
             "index_sync": (
@@ -200,6 +202,7 @@ class AIRCore:
         source_skills_dirs: Sequence[Path | str] | None = None,
         auto_sync_interval_sec: float = 5.0,
         run_security_scan: bool = False,
+        require_security_scan: bool = False,
         native_sources: Mapping[str, str] | Sequence[str] = (),
     ) -> None:
         self.workspace_dir = Path(workspace_dir).resolve()
@@ -225,12 +228,17 @@ class AIRCore:
         self.source_skills_dir: Path | None = resolved_dirs[0] if resolved_dirs else None
         self.auto_sync_interval_sec = float(auto_sync_interval_sec)
         self.run_security_scan = bool(run_security_scan)
+        self.require_security_scan = bool(require_security_scan)
         self.native_sources = native_sources
         self._last_source_scan_ts: float | None = None
-        self._dir_stat_cache: dict[str, tuple[int, int]] = {}
+        self._dir_stat_cache: dict[str, tuple[tuple[str, int, int], ...]] = {}
+        self._known_source_skills: set[str] = set()
 
         self.embed_client = OllamaEmbedClient(base_url=ollama_url, model=ollama_model)
-        self.registry = SkillsRegistry(self.workspace_dir)
+        self.registry = SkillsRegistry(
+            self.workspace_dir,
+            require_security_scan=self.require_security_scan,
+        )
         self.index = SkillIndex(self.workspace_dir / "index.sqlite", embed_client=self.embed_client)
         self.gate = (
             SelectionGate(abstain_threshold=abstain_threshold)
@@ -252,16 +260,14 @@ class AIRCore:
         return self.index.sync_from_registry(self.registry, use_embeddings=embed_flag)
 
     @staticmethod
-    def _stat_skill_dir(skill_dir: Path) -> tuple[int, int]:
-        """Compute fast (file_count, max_mtime_ns) over SKILL.md, references/**, scripts/**, assets/**."""
-        file_count = 0
-        max_mtime_ns = 0
+    def _stat_skill_dir(skill_dir: Path) -> tuple[tuple[str, int, int], ...]:
+        """Compute deterministic sorted per-file manifest (rel_path, st_size, st_mtime_ns)."""
+        entries: list[tuple[str, int, int]] = []
 
         skill_md = skill_dir / "SKILL.md"
         if skill_md.is_file():
             st = skill_md.stat()
-            file_count += 1
-            max_mtime_ns = max(max_mtime_ns, st.st_mtime_ns)
+            entries.append(("SKILL.md", st.st_size, st.st_mtime_ns))
 
         for sub_name in ("references", "scripts", "assets"):
             sub_dir = skill_dir / sub_name
@@ -269,10 +275,11 @@ class AIRCore:
                 for item in sub_dir.rglob("*"):
                     if item.is_file():
                         st = item.stat()
-                        file_count += 1
-                        max_mtime_ns = max(max_mtime_ns, st.st_mtime_ns)
+                        entries.append(
+                            (item.relative_to(skill_dir).as_posix(), st.st_size, st.st_mtime_ns)
+                        )
 
-        return file_count, max_mtime_ns
+        return tuple(sorted(entries))
 
     def _next_available_patch_version(self, skill_id: str, base_version: str) -> str:
         candidate = _bump_patch_version(base_version)
@@ -301,8 +308,7 @@ class AIRCore:
         else:
             target_roots = list(self.source_skills_dirs)
 
-        valid_roots = [r for r in target_roots if r.exists() and r.is_dir()]
-        if not valid_roots:
+        if not target_roots:
             return DirSyncSummary(elapsed_ms=(time.perf_counter() - t0) * 1000.0)
 
         now_mono = time.monotonic()
@@ -317,47 +323,109 @@ class AIRCore:
                 elapsed_ms=(time.perf_counter() - t0) * 1000.0,
             )
 
-        effective_scan = self.run_security_scan if run_security_scan is None else bool(run_security_scan)
-
-        candidate_dirs: list[Path] = []
-        for target_root in valid_roots:
-            if skill_id:
-                direct = target_root / skill_id
-                if direct.is_dir() and (direct / "SKILL.md").is_file():
-                    candidate_dirs.append(direct)
-                else:
-                    for entry in sorted(target_root.iterdir(), key=lambda p: p.name):
-                        if entry.is_dir() and not entry.name.startswith(".") and (entry / "SKILL.md").is_file():
-                            candidate_dirs.append(entry)
+        valid_roots: list[Path] = []
+        errors: list[dict[str, str]] = []
+        for r in target_roots:
+            if r.exists() and r.is_dir():
+                valid_roots.append(r)
             else:
-                for entry in sorted(target_root.iterdir(), key=lambda p: p.name):
-                    if entry.is_dir() and not entry.name.startswith(".") and (entry / "SKILL.md").is_file():
-                        candidate_dirs.append(entry)
+                errors.append({"root": str(r), "error": f"missing_root:{r}"})
+
+        effective_scan = (
+            (self.run_security_scan or self.require_security_scan)
+            if run_security_scan is None
+            else (bool(run_security_scan) or self.require_security_scan)
+        )
+
+        # Scan all configured roots first to collect skill_id -> list[Path]
+        by_skill_id: dict[str, list[Path]] = {}
+        for target_root in valid_roots:
+            for entry in sorted(target_root.iterdir(), key=lambda p: p.name):
+                if entry.is_dir() and not entry.name.startswith(".") and (entry / "SKILL.md").is_file():
+                    try:
+                        fm, _ = parse_yaml_frontmatter((entry / "SKILL.md").read_text(encoding="utf-8"))
+                        sid = str(fm.get("skill_id") or fm.get("name") or entry.name).strip() or entry.name
+                    except Exception as exc:
+                        errors.append({"skill_dir": str(entry), "error": str(exc)})
+                        continue
+                    by_skill_id.setdefault(sid, []).append(entry)
 
         checked_dirs = 0
         unchanged = 0
         updated_active: list[str] = []
         new_staged: list[str] = []
         new_activated: list[str] = []
-        errors: list[dict[str, str]] = []
+        missing_sources: list[str] = []
 
-        for skill_dir in candidate_dirs:
+        def _import_with_fail_closed_stage(
+            skill_dir: Path,
+            sid: str,
+            version: str | None = None,
+            activate: bool = True,
+        ) -> bool:
+            """Import and optionally activate; on security scan failure stage without activating."""
+            try:
+                self.registry.import_skill(
+                    skill_dir,
+                    skill_id=sid,
+                    version=version,
+                    run_security_scan=effective_scan,
+                    require_security_scan=effective_scan,
+                    activate=activate,
+                    dry_run=dry_run,
+                )
+                return True
+            except SecurityGateError as exc:
+                if activate and not dry_run:
+                    self.registry.import_skill(
+                        skill_dir,
+                        skill_id=sid,
+                        version=version,
+                        run_security_scan=False,
+                        require_security_scan=False,
+                        activate=False,
+                        dry_run=False,
+                    )
+                    new_staged.append(sid)
+                errors.append(
+                    {
+                        "skill_dir": str(skill_dir),
+                        "skill_id": sid,
+                        "error": f"security_scan_failed:{exc}",
+                    }
+                )
+                return False
+
+        for sid, paths in by_skill_id.items():
+            if skill_id and sid != skill_id and not any(p.name == skill_id for p in paths):
+                continue
+
+            if len(paths) > 1:
+                try:
+                    hashes = {compute_dir_hash(p)[0] for p in paths}
+                except Exception as exc:
+                    checked_dirs += len(paths)
+                    errors.append({"skill_id": sid, "skill_dir": ", ".join(str(p) for p in paths), "error": str(exc)})
+                    continue
+                if len(hashes) > 1:
+                    checked_dirs += len(paths)
+                    paths_str = ", ".join(str(p) for p in paths)
+                    errors.append(
+                        {
+                            "skill_id": sid,
+                            "skill_dir": paths_str,
+                            "error": f"duplicate_root_conflict:{sid}:{paths_str}",
+                        }
+                    )
+                    continue
+
+            skill_dir = paths[0]
             cache_key = str(skill_dir.resolve())
             try:
                 stat_fp = self._stat_skill_dir(skill_dir)
                 if not force and self._dir_stat_cache.get(cache_key) == stat_fp:
-                    if skill_id:
-                        fm, _ = parse_yaml_frontmatter((skill_dir / "SKILL.md").read_text(encoding="utf-8"))
-                        resolved_sid = str(fm.get("skill_id") or fm.get("name") or skill_dir.name).strip()
-                        if resolved_sid != skill_id and skill_dir.name != skill_id:
-                            continue
                     checked_dirs += 1
                     unchanged += 1
-                    continue
-
-                fm, _ = parse_yaml_frontmatter((skill_dir / "SKILL.md").read_text(encoding="utf-8"))
-                sid = str(fm.get("skill_id") or fm.get("name") or skill_dir.name).strip() or skill_dir.name
-                if skill_id and sid != skill_id and skill_dir.name != skill_id:
                     continue
 
                 checked_dirs += 1
@@ -377,33 +445,21 @@ class AIRCore:
                             unchanged += 1
                         else:
                             next_ver = self._next_available_patch_version(sid, existing_pkg.version)
-                            self.registry.import_skill(
-                                skill_dir,
-                                skill_id=sid,
-                                version=next_ver,
-                                run_security_scan=effective_scan,
-                                activate=True,
-                                dry_run=dry_run,
-                            )
-                            updated_active.append(sid)
+                            if _import_with_fail_closed_stage(skill_dir, sid, version=next_ver, activate=True):
+                                updated_active.append(sid)
                     else:
                         # Respect non-active lifecycle states (staged/stale/archived)
                         unchanged += 1
                 else:
                     if trust_new:
-                        self.registry.import_skill(
-                            skill_dir,
-                            skill_id=sid,
-                            run_security_scan=effective_scan,
-                            activate=True,
-                            dry_run=dry_run,
-                        )
-                        new_activated.append(sid)
+                        if _import_with_fail_closed_stage(skill_dir, sid, activate=True):
+                            new_activated.append(sid)
                     else:
                         self.registry.import_skill(
                             skill_dir,
                             skill_id=sid,
                             run_security_scan=effective_scan,
+                            require_security_scan=False,
                             activate=False,
                             dry_run=dry_run,
                         )
@@ -415,7 +471,27 @@ class AIRCore:
                 checked_dirs += 1
                 errors.append({"skill_dir": str(skill_dir), "error": str(exc)})
 
+        if not skill_id:
+            for active_pkg in self.registry.list_skills(include_archived=False):
+                if active_pkg.state != SkillState.ACTIVE:
+                    continue
+                if active_pkg.skill_id in by_skill_id:
+                    continue
+                in_scanned_root = False
+                if active_pkg.source_uri:
+                    try:
+                        src_resolved = Path(active_pkg.source_uri).resolve()
+                        in_scanned_root = any(
+                            src_resolved == root or root in src_resolved.parents
+                            for root in target_roots
+                        )
+                    except OSError:
+                        in_scanned_root = False
+                if in_scanned_root or active_pkg.skill_id in self._known_source_skills:
+                    missing_sources.append(active_pkg.skill_id)
+
         if not dry_run and not skill_id:
+            self._known_source_skills.update(by_skill_id.keys())
             self._last_source_scan_ts = time.monotonic()
 
         index_sync: SyncReport | None = None
@@ -428,6 +504,7 @@ class AIRCore:
             updated_active=updated_active,
             new_staged=new_staged,
             new_activated=new_activated,
+            missing_sources=sorted(missing_sources),
             errors=errors,
             skipped_by_throttle=False,
             index_sync=index_sync,
@@ -493,7 +570,46 @@ class AIRCore:
                 query=query,
                 max_ref_modules=max_ref_modules,
             )
-            loaded_skills = list(load_result.skills)
+            active_policies = self.policies if policies is None else list(policies)
+            native_rules = [
+                r
+                for r in active_policies
+                if (
+                    r.source_type.value if isinstance(r.source_type, PolicySourceType) else str(r.source_type).lower()
+                )
+                == PolicySourceType.NATIVE.value
+            ]
+            try:
+                for sk in load_result.skills:
+                    candidate_payload = "\n".join(
+                        [sk.body] + [m.text for m in sk.loaded_modules]
+                    )
+                    self.authority_guard.enforce(
+                        native_rules=native_rules,
+                        candidate_payload=candidate_payload,
+                        native_sources=self.native_sources,
+                    )
+                loaded_skills = list(load_result.skills)
+            except NativeAuthorityConflictError as exc:
+                decision = SelectionDecision(
+                    outcome=SelectionOutcome.BLOCKED_NATIVE_CONFLICT,
+                    rejected=list(decision.rejected),
+                    rejection_reasons=list(decision.rejection_reasons),
+                    suppressed_duplicates=list(decision.suppressed_duplicates),
+                    policy_blocks=list(decision.policy_blocks)
+                    + [
+                        {
+                            "skill_id": sk.skill_id,
+                            "modality": "native_authority",
+                            "reason": str(exc),
+                        }
+                    ],
+                    escalation_reason=str(exc),
+                    degraded_mode=decision.degraded_mode,
+                    trace_events=list(decision.trace_events),
+                )
+                load_result = None
+                loaded_skills = []
 
         if load_result is not None:
             char_savings = {

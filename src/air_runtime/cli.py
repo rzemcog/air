@@ -59,6 +59,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Disable dense embeddings and run in FTS5-only mode",
     )
     parser.add_argument(
+        "--require-security-scan",
+        action="store_true",
+        help="Enforce fail-closed security scan gate on activation and auto-sync",
+    )
+    parser.add_argument(
         "--json",
         dest="json_root",
         action="store_true",
@@ -166,6 +171,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         ollama_model=args.ollama_model,
         use_embeddings=use_embeddings,
         source_skills_dirs=source_dirs,
+        require_security_scan=bool(args.require_security_scan),
     )
     registry = core.registry
 

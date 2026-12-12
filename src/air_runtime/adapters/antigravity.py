@@ -235,31 +235,32 @@ class AntigravityAdapter(BaseHostAdapter):
         workspace_dir: str | Path,
         source_dir: str | Path | None = None,
         pythonpath: str | Path | None = None,
+        source_dirs: Sequence[Path | str] | None = None,
     ) -> str:
         """Generate read-only mcp_config.json snippet for Antigravity."""
-        effective_source = (
-            Path(source_dir)
-            if source_dir is not None
-            else (Path.home() / ".agents" / "skills")
-        )
+        effective_sources: list[Path] = []
+        if source_dirs:
+            effective_sources.extend(Path(d) for d in source_dirs)
+        if source_dir is not None and Path(source_dir) not in effective_sources:
+            effective_sources.append(Path(source_dir))
+        if not effective_sources:
+            effective_sources = [Path.home() / ".agents" / "skills"]
+
         effective_pypath = (
             Path(pythonpath)
             if pythonpath is not None
             else Path(__file__).resolve().parents[2]
         )
+        args = ["-m", "air_runtime", "--root", str(workspace_dir)]
+        for sdir in effective_sources:
+            args.extend(["--source-dir", str(sdir)])
+        args.append("mcp-serve")
+
         config = {
             "mcpServers": {
                 "air_skills": {
                     "command": str(python_exe),
-                    "args": [
-                        "-m",
-                        "air_runtime",
-                        "--root",
-                        str(workspace_dir),
-                        "--source-dir",
-                        str(effective_source),
-                        "mcp-serve",
-                    ],
+                    "args": args,
                     "env": {
                         "PYTHONPATH": str(effective_pypath),
                         "PYTHONUTF8": "1",
@@ -306,5 +307,14 @@ class AntigravityAdapter(BaseHostAdapter):
         self,
         python_exe: str | Path,
         workspace_dir: str | Path,
+        source_dir: str | Path | None = None,
+        pythonpath: str | Path | None = None,
+        source_dirs: Sequence[Path | str] | None = None,
     ) -> str:
-        return self.generate_mcp_config(python_exe=python_exe, workspace_dir=workspace_dir)
+        return self.generate_mcp_config(
+            python_exe=python_exe,
+            workspace_dir=workspace_dir,
+            source_dir=source_dir,
+            pythonpath=pythonpath,
+            source_dirs=source_dirs,
+        )

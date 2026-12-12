@@ -51,6 +51,8 @@ class LoadedSkill:
     saved_chars: int = 0
     reduction_pct: float = 0.0
     loaded_sha256: str = ""
+    abstained_reason: str | None = None
+    module_scores: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -83,6 +85,7 @@ class SelectiveLoader:
         max_ref_modules: int = 2,
         scope_chain: Sequence[Scope | str] = (Scope.GLOBAL, Scope.PROJECT, Scope.AGENT),
         active_only: bool = True,
+        min_module_similarity: float = 0.45,
     ) -> LoadResult:
         """Load selected skills pinned by version, selecting only relevant references/ modules."""
         query_tokens = _tokenize(query)
@@ -109,25 +112,9 @@ class SelectiveLoader:
             if active_only and pkg.state != SkillState.ACTIVE:
                 raise ValueError(f"Skill {skill_id} is not ACTIVE (state={pkg.state.value})")
 
-            # Exposed trace (metadata/description only, no private body)
-            exposed_fp = hashlib.sha256(
-                f"{pkg.skill_id}@{pkg.version}:{pkg.content_hash}:{pkg.description}".encode("utf-8")
-            ).hexdigest()
-            trace_events.append(
-                TraceEvent(
-                    trace_id=uuid.uuid4().hex,
-                    stage=TraceStage.EXPOSED,
-                    skill_id=pkg.skill_id,
-                    version=pkg.version,
-                    detail=f"exposed_sha256={exposed_fp}",
-                    metadata={
-                        "content_hash": pkg.content_hash,
-                        "exposed_sha256": exposed_fp,
-                    },
-                )
-            )
-
             all_modules = list(pkg.modules)
+            module_scores: dict[str, float] = {}
+            abstained_reason: str | None = None
             if max_ref_modules > 0 and all_modules:
                 scored = [
                     (idx, mod, _score_module(mod, query_tokens))
@@ -136,6 +123,8 @@ class SelectiveLoader:
                 positive = [item_s for item_s in scored if item_s[2][0] > 0]
                 positive.sort(key=lambda x: (-x[2][0], -x[2][1], x[0]))
                 selected_mods = [m for _, m, _ in positive[:max_ref_modules]]
+                for _, mod, sc in positive:
+                    module_scores[mod.relative_path] = float(sc[0])
 
                 # Cross-lingual fallback: embed query + module headings in 1 batched call
                 if not selected_mods and query.strip() and self.embed_client is not None:
@@ -151,12 +140,48 @@ class SelectiveLoader:
                                 (cosine_similarity(q_vec, embed_res.vectors[idx + 1]), idx, mod)
                                 for idx, mod in enumerate(all_modules)
                             ]
-                            sem_scored.sort(key=lambda x: (-x[0], x[1]))
-                            selected_mods = [m for _, _, m in sem_scored[:max_ref_modules]]
+                            module_scores = {
+                                mod.relative_path: round(score, 6)
+                                for score, _, mod in sem_scored
+                            }
+                            qualified = [
+                                (score, idx, mod)
+                                for score, idx, mod in sem_scored
+                                if score >= min_module_similarity
+                            ]
+                            qualified.sort(key=lambda x: (-x[0], x[1]))
+                            if qualified:
+                                selected_mods = [m for _, _, m in qualified[:max_ref_modules]]
+                            else:
+                                selected_mods = []
+                                abstained_reason = "below_module_similarity_threshold"
                     except EmbeddingUnavailableError:
                         selected_mods = []
             else:
                 selected_mods = []
+
+            # Exposed trace (metadata/description only, no private body)
+            exposed_fp = hashlib.sha256(
+                f"{pkg.skill_id}@{pkg.version}:{pkg.content_hash}:{pkg.description}".encode("utf-8")
+            ).hexdigest()
+            exposed_metadata: dict[str, object] = {
+                "content_hash": pkg.content_hash,
+                "exposed_sha256": exposed_fp,
+            }
+            if module_scores:
+                exposed_metadata["module_scores"] = dict(module_scores)
+            if abstained_reason is not None:
+                exposed_metadata["abstained_reason"] = abstained_reason
+            trace_events.append(
+                TraceEvent(
+                    trace_id=uuid.uuid4().hex,
+                    stage=TraceStage.EXPOSED,
+                    skill_id=pkg.skill_id,
+                    version=pkg.version,
+                    detail=f"exposed_sha256={exposed_fp}",
+                    metadata=exposed_metadata,
+                )
+            )
 
             body_chars = len(pkg.body)
             all_mod_chars = sum(len(m.text) for m in all_modules)
@@ -185,6 +210,8 @@ class SelectiveLoader:
                     saved_chars=saved_chars,
                     reduction_pct=reduction_pct,
                     loaded_sha256=loaded_sha256,
+                    abstained_reason=abstained_reason,
+                    module_scores=module_scores,
                 )
             )
             total_loaded += loaded_chars

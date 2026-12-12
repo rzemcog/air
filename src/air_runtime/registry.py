@@ -86,8 +86,9 @@ def _extract_skillspector_summary(report: dict[str, Any]) -> tuple[str, str, int
 class SkillsRegistry:
     """Persistent SQLite + immutable filesystem snapshot registry for Agent Skills."""
 
-    def __init__(self, root_dir: Path | str) -> None:
+    def __init__(self, root_dir: Path | str, require_security_scan: bool = False) -> None:
         self.root_dir = Path(root_dir).resolve()
+        self.require_security_scan = bool(require_security_scan)
         self.snapshots_dir = self.root_dir / "snapshots"
         self.db_path = self.root_dir / "registry.sqlite"
         self.root_dir.mkdir(parents=True, exist_ok=True)
@@ -323,19 +324,54 @@ class SkillsRegistry:
         skill_id: str,
         version: str,
         allow_security_override: bool,
+        content_hash: str | None = None,
+        require_security_scan: bool | None = None,
     ) -> None:
-        row = conn.execute(
-            """
-            SELECT verdict, max_severity, reviewed
-            FROM security_scans
-            WHERE skill_id = ? AND version = ?
-            ORDER BY created_at DESC
-            LIMIT 1
-            """,
-            (skill_id, version),
-        ).fetchone()
+        effective_require = (
+            self.require_security_scan
+            if require_security_scan is None
+            else bool(require_security_scan)
+        )
+        if content_hash is None:
+            ver_row = conn.execute(
+                "SELECT content_hash FROM skill_versions WHERE skill_id = ? AND version = ?",
+                (skill_id, version),
+            ).fetchone()
+            if ver_row is not None:
+                content_hash = str(ver_row["content_hash"])
+
+        if content_hash is not None:
+            row = conn.execute(
+                """
+                SELECT verdict, max_severity, reviewed
+                FROM security_scans
+                WHERE skill_id = ? AND version = ? AND content_hash = ?
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                (skill_id, version, content_hash),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                """
+                SELECT verdict, max_severity, reviewed
+                FROM security_scans
+                WHERE skill_id = ? AND version = ?
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                (skill_id, version),
+            ).fetchone()
+
         if row is None:
+            if effective_require and not allow_security_override:
+                raise SecurityGateError(
+                    f"Activation blocked for {skill_id}@{version}: "
+                    "no passing security scan record for this content_hash"
+                )
             return
+
+        verdict = str(row["verdict"]).upper()
         max_sev = str(row["max_severity"]).upper()
         reviewed = bool(row["reviewed"])
         if max_sev == "CRITICAL" and not reviewed and not allow_security_override:
@@ -343,6 +379,12 @@ class SkillsRegistry:
                 f"Activation blocked for {skill_id}@{version}: "
                 "unreviewed CRITICAL security finding"
             )
+        if effective_require and not allow_security_override:
+            if verdict not in ("PASS", "WARN") and not reviewed:
+                raise SecurityGateError(
+                    f"Activation blocked for {skill_id}@{version}: "
+                    f"security scan did not pass (verdict={verdict}, max_severity={max_sev})"
+                )
 
     def import_skill(
         self,
@@ -356,6 +398,7 @@ class SkillsRegistry:
         dry_run: bool = False,
         activate: bool = False,
         allow_security_override: bool = False,
+        require_security_scan: bool | None = None,
         actor: str = "system",
     ) -> dict[str, Any]:
         """Parse, snapshot, optionally security-scan, and stage (or activate) a skill."""
@@ -366,15 +409,29 @@ class SkillsRegistry:
         resolved_version = _validate_identifier(version or pkg.version, "version")
         resolved_license = license_id or pkg.license_id
         resolved_source_uri = source_uri or str(src_path.resolve())
+        effective_require = (
+            self.require_security_scan
+            if require_security_scan is None
+            else bool(require_security_scan)
+        )
 
         hash12 = pkg.content_hash[:12]
         snapshot_dir = self.snapshots_dir / resolved_skill_id / f"{resolved_version}_{hash12}"
 
         scan_summary: dict[str, Any] | None = None
         if run_security_scan:
-            verdict, max_sev, findings_count, raw_report = self._run_skillspector(
-                src_path.resolve(), skillspector_path
-            )
+            try:
+                verdict, max_sev, findings_count, raw_report = self._run_skillspector(
+                    src_path.resolve(), skillspector_path
+                )
+            except (FileNotFoundError, OSError, subprocess.SubprocessError) as exc:
+                if not allow_security_override and (activate or effective_require):
+                    raise SecurityGateError(
+                        f"Security scan failed for {resolved_skill_id}@{resolved_version}: {exc}"
+                    ) from exc
+                verdict, max_sev, findings_count = "ERROR", "NONE", 0
+                raw_report = {"error": str(exc)}
+
             scan_summary = {
                 "scanner": "skillspector",
                 "verdict": verdict,
@@ -385,8 +442,8 @@ class SkillsRegistry:
             }
             if (
                 activate
-                and max_sev == "CRITICAL"
                 and not allow_security_override
+                and (max_sev == "CRITICAL" or verdict not in ("PASS", "WARN"))
             ):
                 if dry_run:
                     return {
@@ -437,6 +494,7 @@ class SkillsRegistry:
                         resolved_skill_id,
                         resolved_version,
                         allow_security_override=allow_security_override,
+                        require_security_scan=(effective_require or run_security_scan),
                         reason="import with activate=True",
                         actor=actor,
                     )
@@ -521,6 +579,7 @@ class SkillsRegistry:
                         resolved_skill_id,
                         resolved_version,
                         allow_security_override=allow_security_override,
+                        require_security_scan=(effective_require or run_security_scan),
                         reason="import with activate=True",
                         actor=actor,
                     )
@@ -615,18 +674,26 @@ class SkillsRegistry:
         skill_id: str,
         version: str,
         allow_security_override: bool = False,
+        require_security_scan: bool | None = None,
         action: str = "activate",
         reason: str = "",
         actor: str = "system",
     ) -> None:
         target = conn.execute(
-            "SELECT state FROM skill_versions WHERE skill_id = ? AND version = ?",
+            "SELECT state, content_hash FROM skill_versions WHERE skill_id = ? AND version = ?",
             (skill_id, version),
         ).fetchone()
         if target is None:
             raise SkillNotFoundError(f"Skill version not found: {skill_id}@{version}")
 
-        self._check_security_gate(conn, skill_id, version, allow_security_override)
+        self._check_security_gate(
+            conn,
+            skill_id,
+            version,
+            allow_security_override,
+            content_hash=str(target["content_hash"]),
+            require_security_scan=require_security_scan,
+        )
 
         active_row = conn.execute(
             "SELECT active_version FROM active_versions WHERE skill_id = ?",
@@ -700,6 +767,7 @@ class SkillsRegistry:
         skill_id: str,
         version: str,
         allow_security_override: bool = False,
+        require_security_scan: bool | None = None,
         reason: str = "",
         actor: str = "system",
     ) -> SkillPackage:
@@ -710,6 +778,7 @@ class SkillsRegistry:
                 skill_id=skill_id,
                 version=version,
                 allow_security_override=allow_security_override,
+                require_security_scan=require_security_scan,
                 action="activate",
                 reason=reason,
                 actor=actor,
