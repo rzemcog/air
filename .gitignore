@@ -1,4 +1,10 @@
 # Runtime outputs and private evidence are not part of the AIR artifact package.
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+.venv/
 node_modules/
 coverage/
 dist/
