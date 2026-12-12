@@ -624,7 +624,7 @@ class SkillIndex:
                     }
                     need_mod_embed: list[tuple[str, str, str, str]] = []
                     for m_uid, (sid, skill_name, rel_path, heading, _, _, text_body, _) in target_modules.items():
-                        mod_embed_text = f"{skill_name}\n{heading}\n{rel_path}\n{text_body}"
+                        mod_embed_text = f"{skill_name}\n{heading}\n{rel_path}\n{text_body[:3000]}"
                         mod_embed_hash = hashlib.sha256(mod_embed_text.encode("utf-8")).hexdigest()
                         mvrow = mod_vec_rows.get(m_uid)
                         if (
