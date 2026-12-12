@@ -1,0 +1,402 @@
+{
+  "SRC-01": {
+    "entity_id": "d473b93f-41c4-4aae-9ae3-0eb037a86645",
+    "rev": 1,
+    "digest": "a6a2eaa3c30460b8b9f039584dee183a925be6a9810bd688f22ddde8aac4f41b",
+    "kind": "source",
+    "normative_status": "informational",
+    "title": "Исходное намерение пользователя «AIR — интеграция Skills Manager» и решения этапа пересогласования"
+  },
+  "SRC-02": {
+    "entity_id": "b2bda102-70eb-46a5-9c8a-3355acb62468",
+    "rev": 1,
+    "digest": "3d70421e2a1e54582b7f1c49fe7fdfd09e8ad02b42da8dfa468b65cb6ab17271",
+    "kind": "source",
+    "normative_status": "informational",
+    "title": "Снимок базовой архитектуры, ADR, экспериментального ТЗ, глоссария и предложений AIR"
+  },
+  "SRC-03": {
+    "entity_id": "e7742bb3-adc8-43a0-b4b8-891cc9297175",
+    "rev": 1,
+    "digest": "d2331824e1ad968c809b94c56c2e1a17056b567c6426c5c87b079b8003e77fd5",
+    "kind": "source",
+    "normative_status": "informational",
+    "title": "Черновики подсистемы Skills Manager"
+  },
+  "SRC-04": {
+    "entity_id": "a2df2463-01b2-457e-aeeb-725d61d60e18",
+    "rev": 1,
+    "digest": "47174c8a91bc8cdc94b1287a01e13af5726a53f4340056ae63390a07f37b807b",
+    "kind": "source",
+    "normative_status": "informational",
+    "title": "План согласования ADR, судьба P01-P07 и матрица переиспользования"
+  },
+  "SRC-05": {
+    "entity_id": "242e9894-0158-4963-8294-de52ff90a309",
+    "rev": 1,
+    "digest": "525f081ce573e897f0c53b5a2bd49703c60037186c6f67a6c07ae691654154a8",
+    "kind": "source",
+    "normative_status": "informational",
+    "title": "Исследование переиспользования и локального стека"
+  },
+  "TRM-01": {
+    "entity_id": "b7992cee-c246-43cd-9dff-78f24f3a06fd",
+    "rev": 1,
+    "digest": "b0c918f7aeb15b7b5bbab8d959122e8033af9cf0a382fe414806c402ba7c19a9",
+    "kind": "term",
+    "normative_status": "draft",
+    "title": "Policy"
+  },
+  "TRM-02": {
+    "entity_id": "194655ba-2c18-46ba-872b-aaa5808f1f33",
+    "rev": 1,
+    "digest": "c08c6077406de20d0d1c475e353a623ff472e57c815a6b55bead39b88d096413",
+    "kind": "term",
+    "normative_status": "draft",
+    "title": "Skill"
+  },
+  "TRM-03": {
+    "entity_id": "a9b1cba7-c9bb-4725-89a8-6181a6721dd2",
+    "rev": 1,
+    "digest": "6b6f0c5efe0f2a721884a1ea6512ab5d3e1bb6399dde6914de7a9ea2b0070c0e",
+    "kind": "term",
+    "normative_status": "draft",
+    "title": "Agent Profile"
+  },
+  "TRM-04": {
+    "entity_id": "13575439-122a-4787-865f-7a8f53ebdca0",
+    "rev": 1,
+    "digest": "c72561ad4de8c693628575c055d34583c1175682d830fd9dbcdad1d79b37aa46",
+    "kind": "term",
+    "normative_status": "draft",
+    "title": "Functional / Structural / Operational Atomization"
+  },
+  "TRM-05": {
+    "entity_id": "75e18147-f812-4bad-80ad-7d853dba1f05",
+    "rev": 1,
+    "digest": "44ca39be595b1097764e02b9216fe951ce858e297b500818b3ca3ff9c60ecb96",
+    "kind": "term",
+    "normative_status": "draft",
+    "title": "Selection Gate"
+  },
+  "TRM-06": {
+    "entity_id": "0cf8afad-126c-4455-82b0-55dc781489cb",
+    "rev": 1,
+    "digest": "917d20e192a71c2fd6976dcf8f2b522c7634e47545739d2f5a2c7ea3ab6e0fbc",
+    "kind": "term",
+    "normative_status": "draft",
+    "title": "Loaded Activation"
+  },
+  "INT-01": {
+    "entity_id": "038c33be-c8a0-42fd-8c18-a56a179c092c",
+    "rev": 1,
+    "digest": "206505c917995c53d15ac67c30dd0fdf0f504351b7cb2c8f93a244bea7c58741",
+    "kind": "intent",
+    "normative_status": "draft",
+    "title": "AIR v1 + Skills Manager: единая система управления жизненным циклом инструкций агента (production-ready v1, dual-harness Codex Desktop + Antigravity, prototype-first)"
+  },
+  "REQ-01": {
+    "entity_id": "b5b823e8-6b97-4cf3-b7e5-aff33a115f88",
+    "rev": 1,
+    "digest": "b314e2d2fa9ae244f75e84cea778bff21d37a65fc41e0e7c5bc45a84b5cf1458",
+    "kind": "requirement",
+    "normative_status": "draft",
+    "title": "Управляемый импорт, реестр, provenance, security-гейт (SkillSpector), overlays и обратимый rollback"
+  },
+  "REQ-02": {
+    "entity_id": "9aa264dc-7b66-48b1-a2ef-796126d47af2",
+    "rev": 1,
+    "digest": "cf288b790e1d1bcfe8c35f1ae355a12fd3d4dc27f50a5ac618f2912718d18c16",
+    "kind": "requirement",
+    "normative_status": "draft",
+    "title": "Масштабируемая гибридная маршрутизация по полному телу, мягкие профили и Selection Gate"
+  },
+  "REQ-03": {
+    "entity_id": "ba4aa5ae-0d43-4868-8df3-bea6f8615f2f",
+    "rev": 1,
+    "digest": "fb19efdfe7f9f1b77510da2460d5f882f872d39ea30f2693b120890121741735",
+    "kind": "requirement",
+    "normative_status": "draft",
+    "title": "Гранулярность, структурная модульность и выборочная загрузка модулей"
+  },
+  "REQ-04": {
+    "entity_id": "fa46c504-99d8-485d-8177-19543ce8094a",
+    "rev": 1,
+    "digest": "ade06dd622ed29de5e8a2d13955efc19fed77ee8449d9c90a09a8b4626235045",
+    "kind": "requirement",
+    "normative_status": "draft",
+    "title": "Композиция нескольких навыков, разрешение зависимостей/дубликатов и единый нормативный контракт AIR"
+  },
+  "REQ-05": {
+    "entity_id": "6075f116-4d94-4ffa-af6e-10fadae675a2",
+    "rev": 1,
+    "digest": "68eb17f6a53eb22de54580719bd9297e470a811bb51a5a5782dcb7e937178099",
+    "kind": "requirement",
+    "normative_status": "draft",
+    "title": "Dual-Harness адаптеры v1 (Codex Desktop / Windows + Antigravity) поверх harness-neutral AIR Core"
+  },
+  "REQ-06": {
+    "entity_id": "3b70447c-4783-490a-a7f2-8efec38f47fc",
+    "rev": 1,
+    "digest": "6b4288ab5acb9cf2feef988f96c2bd2fc2830d05d6e0808275a544baa59919f2",
+    "kind": "requirement",
+    "normative_status": "draft",
+    "title": "Наблюдаемость, прослеживаемость цепочки активации и сохранение состояния при compaction/resume"
+  },
+  "REQ-07": {
+    "entity_id": "c5cbfdcb-770f-4668-a537-3c696c670135",
+    "rev": 1,
+    "digest": "750e69781615bc6f8e93907c74ddcd61cd299943567cfe94bacacad352ee0c62",
+    "kind": "requirement",
+    "normative_status": "draft",
+    "title": "Защищённый жизненный цикл навыков, ворота ревизии ADR и Post-Prototype Eval"
+  },
+  "CHK-01": {
+    "entity_id": "6dd30afc-0e47-4f5b-8474-d11e5773b4ae",
+    "rev": 1,
+    "digest": "ed98cbee07647d08d68ef45bbe38254f9ba7a1dcbcc55cdf48f26bcae5ffb7a0",
+    "kind": "check_action",
+    "normative_status": "draft",
+    "title": "Сценарий 1 — Библиотека, превышающая бюджет штатного discovery (корпус 141/275+ скиллов)"
+  },
+  "CHK-02": {
+    "entity_id": "252f5d7e-149d-4515-bebe-9b6b422db58e",
+    "rev": 1,
+    "digest": "132dacd360b2ac909ce12ae8aa4db2e6b30053c42c1aa427e06662ef44123102",
+    "kind": "check_action",
+    "normative_status": "draft",
+    "title": "Сценарий 2 — Крупный skill с несколькими процедурами (выборочная загрузка модулей)"
+  },
+  "CHK-03": {
+    "entity_id": "b33bc5f5-2348-4f65-97b5-41643f34f60a",
+    "rev": 1,
+    "digest": "5b061119d1c12f9ebc03e63787f85a5062bb50c6f436a06168256ef9fc9c5061",
+    "kind": "check_action",
+    "normative_status": "draft",
+    "title": "Сценарий 3 — Набор атомарных skills, требующих композиции (1 primary + 0-2 supporting)"
+  },
+  "CHK-04": {
+    "entity_id": "92f7a116-0674-45f6-b20b-09bb4e6fcfd4",
+    "rev": 1,
+    "digest": "042275f6ab61a3d47baa17e769ab5494d55edaf21f5acf4a95c5c4080361f653",
+    "kind": "check_action",
+    "normative_status": "draft",
+    "title": "Сценарий 4 — Несколько дублирующих или пересекающихся skills + Policy conflict gate"
+  },
+  "CHK-05": {
+    "entity_id": "7dc31582-7aa0-4c96-9d65-04d5345bcc1b",
+    "rev": 1,
+    "digest": "8d6faf42938ca8423207eddc76f4bc14937aecf2278f061dd3dde0842dc432c6",
+    "kind": "check_action",
+    "normative_status": "draft",
+    "title": "Сценарий 5 — Задача, требующая навыка за пределами специализации агента"
+  },
+  "CHK-06": {
+    "entity_id": "3576f306-5496-433a-bd8d-8145077395ba",
+    "rev": 1,
+    "digest": "04f21bea53bbe4dcc385875f53e94a4bce0bc539183d8a19a6d5943dfdf59034",
+    "kind": "check_action",
+    "normative_status": "draft",
+    "title": "Сценарий 6 — Задача, не требующая применения skills (near-miss negative -> NO_SKILL_NEEDED)"
+  },
+  "CHK-07": {
+    "entity_id": "91ba2b9d-ce30-4aa6-b10f-c180eddf32be",
+    "rev": 1,
+    "digest": "62c6f3497250228adc07b33ee8f57813820e035fab94e15f8d3e619389e3cd6f",
+    "kind": "check_action",
+    "normative_status": "draft",
+    "title": "Сценарий 7 — Импорт новой версии, overlay без правки upstream и rollback"
+  },
+  "CHK-08": {
+    "entity_id": "ba840386-ffe0-425a-a04d-05163df1e71c",
+    "rev": 1,
+    "digest": "597e87332fac8d37e5854620cec7a614a9a4999e37b06e8339e7eabd04fa6e19",
+    "kind": "check_action",
+    "normative_status": "draft",
+    "title": "Fail-visible отказ при сбое индекса / недоступности Ollama (SEARCH_ERROR != NO_SKILL_NEEDED)"
+  },
+  "CHK-09": {
+    "entity_id": "ae20ba1a-8c55-4528-b8e0-959e2b7c6eba",
+    "rev": 1,
+    "digest": "71fb6e17cb93a20f6705d732d77c3eaa28e754ec9832bcd54d680d5e9f57e769",
+    "kind": "check_action",
+    "normative_status": "draft",
+    "title": "Compaction/Resume recovery и полнота trace (retrieved -> selected -> exposed -> loaded -> applied)"
+  },
+  "CHK-10": {
+    "entity_id": "13fb251e-34ae-413b-be0a-32336879029a",
+    "rev": 1,
+    "digest": "a27705bb10a67dd982b5b43f9c275f8d84bd134baf4635fc7f281c8eb59db7a6",
+    "kind": "check_action",
+    "normative_status": "draft",
+    "title": "Dual-Harness верификация — Codex Desktop (Windows)"
+  },
+  "CHK-11": {
+    "entity_id": "921ff470-6a3e-46b7-ab6f-914fcf261fe1",
+    "rev": 1,
+    "digest": "3bc8546111057206986a1c28b757a1a55ecb9bf01c409f7c13e3f218f3ccedb8",
+    "kind": "check_action",
+    "normative_status": "draft",
+    "title": "Dual-Harness верификация — Antigravity"
+  },
+  "RES-01": {
+    "entity_id": "53a4e6bf-a2ff-429a-b125-1a9c56c9e1f6",
+    "rev": 1,
+    "digest": "e4495fb430fb87eba65ed0ca8827aaad3220ab5a18815031144131586a50418b",
+    "kind": "check_result",
+    "normative_status": "draft",
+    "title": "RES-01 — Overflow > native discovery budget + RU/EN hybrid retrieval"
+  },
+  "RES-02": {
+    "entity_id": "9382530f-228a-456c-8ec4-382824359514",
+    "rev": 1,
+    "digest": "75549529d0286e7d462b2ceea9e02e8db0ec1bae66f2fdedc219620942449089",
+    "kind": "check_result",
+    "normative_status": "draft",
+    "title": "RES-02 — Large multi-procedure skill — selective module load"
+  },
+  "RES-03": {
+    "entity_id": "bd4b88be-2958-43de-bc85-8b0166618df6",
+    "rev": 1,
+    "digest": "47c2460c4cdc239bf2b2473654888fb86aa202f10eacf37fc44d70c0064e7d31",
+    "kind": "check_result",
+    "normative_status": "draft",
+    "title": "RES-03 — Atomic skills composition (1 primary + 0-2 supporting)"
+  },
+  "RES-04": {
+    "entity_id": "e9e29941-bcfc-48d9-96e4-7ad2abdd0ecb",
+    "rev": 1,
+    "digest": "285ca603cb0cd85904f45d72c7f362e223d69bd6281eee19b468817dbadc83c0",
+    "kind": "check_result",
+    "normative_status": "draft",
+    "title": "RES-04 — Duplicate/overlapping skills & Policy conflict gate"
+  },
+  "RES-05": {
+    "entity_id": "14f5a61e-4ca6-4c9b-813c-15728dee7a84",
+    "rev": 1,
+    "digest": "8dc91700ec12dc3b1dae73a9edd858ee15ee7d6d69067cb3a708b3021f48f7d7",
+    "kind": "check_result",
+    "normative_status": "draft",
+    "title": "RES-05 — Out-of-profile discovery within permissions"
+  },
+  "RES-06": {
+    "entity_id": "5a2752cb-56c8-4e98-9d9a-54a0c8847102",
+    "rev": 1,
+    "digest": "9a305ec2f28ceae64674ac1f707a2729013b2fe79aac821d1d5f555b363bf180",
+    "kind": "check_result",
+    "normative_status": "draft",
+    "title": "RES-06 — No-skill / near-miss negative (NO_SKILL_NEEDED)"
+  },
+  "RES-07": {
+    "entity_id": "598228c0-4987-4c0a-abcf-128a0a3fc82a",
+    "rev": 1,
+    "digest": "1328f388c43ecf19e53a80651f36691e919ef29d27bed5102de1d70c0e982aa6",
+    "kind": "check_result",
+    "normative_status": "draft",
+    "title": "RES-07 — Versioned import, overlay without upstream mutation, rollback"
+  },
+  "RES-08": {
+    "entity_id": "459ea0ee-b91c-4988-8af4-3f539f229a04",
+    "rev": 1,
+    "digest": "3ce00beee12cd301c5ced9314d8ba7ce874d191101472a97a9b0793acc156649",
+    "kind": "check_result",
+    "normative_status": "draft",
+    "title": "RES-08 — Fail-visible SEARCH_ERROR on Ollama outage"
+  },
+  "RES-09": {
+    "entity_id": "5e19a5d9-c9c0-40c2-ac5f-bebc3bb25afa",
+    "rev": 1,
+    "digest": "e79df6eec68e1863ac0bfaa2c92eaaca6c3c1fa1a8330fa44cc6533216063831",
+    "kind": "check_result",
+    "normative_status": "draft",
+    "title": "RES-09 — Compaction/Resume recovery & privacy-safe Trace"
+  },
+  "RES-10": {
+    "entity_id": "51014362-d67e-472a-acce-9bdb6b9ca0a5",
+    "rev": 1,
+    "digest": "57a0a91ab2a58f03dc3465836f45fa10ada048430e15efb5271c733eb20b09c5",
+    "kind": "check_result",
+    "normative_status": "draft",
+    "title": "RES-10 — Dual-Harness verification — Codex Desktop (Windows)"
+  },
+  "RES-11": {
+    "entity_id": "8be1f4e3-fc9f-455b-98ad-f5bf407837ad",
+    "rev": 1,
+    "digest": "94abfe9f6d917dc7e53e3747a556d8f0939c9f4863f3c971ab4f7291ca677224",
+    "kind": "check_result",
+    "normative_status": "draft",
+    "title": "RES-11 — Dual-Harness verification — Antigravity + Live MCP Server"
+  },
+  "EVD-01": {
+    "entity_id": "c2c386fe-0793-40ce-85ae-1a7e1f44807b",
+    "rev": 1,
+    "digest": "7394b0d62963ad4a37ef157df509dea6b2a72ddc216bc1748db75eebd53d6a96",
+    "kind": "evidence",
+    "normative_status": "draft",
+    "title": "AIR v1 + Skills Manager — Consolidated v1 Verification Evidence"
+  },
+  "SRC-06": {
+    "entity_id": "41947df0-b729-49b7-9d0b-dce279e768dd",
+    "rev": 1,
+    "digest": "c04836fc35c5ec96f3c02ec189f754a337d3644c44f26e5dacd64957dd919239",
+    "kind": "source",
+    "normative_status": "informational",
+    "title": "Track 1 Empirical Runtime & 147-Skill Metadata Audit + defect fixes (5be5bbf)"
+  },
+  "SRC-07": {
+    "entity_id": "5264f5d2-8f42-49b2-bec6-cf379dc34cb1",
+    "rev": 1,
+    "digest": "45a2fa88727058bb460dc9ef22473d68ba9fcbd6ad92f1cd1eb9aa0502029277",
+    "kind": "source",
+    "normative_status": "informational",
+    "title": "Track 2 Read-Only Hermes Self-Improvement & Curator Audit"
+  },
+  "SRC-08": {
+    "entity_id": "53aceba5-391e-47d8-8be4-571c6ba14cb0",
+    "rev": 1,
+    "digest": "6b1c12187f0161d64d93654ed43c379285d16745b0783c47a13e415f1bc189b5",
+    "kind": "source",
+    "normative_status": "informational",
+    "title": "Track 3 Independent Codex Policy Runtime, Semantic Resolution & Dual-Harness Eval Audit + Joint Synthesis"
+  },
+  "REQ-08": {
+    "entity_id": "e99aec80-db30-41b4-91aa-749704b2cfb6",
+    "rev": 1,
+    "digest": "57856ce7934b79560bd2143ec82ace6b8edf055ed36082d4c40c9d3876e9ae44",
+    "kind": "requirement",
+    "normative_status": "draft",
+    "title": "Единый нормативный контракт доставки, адресация scope/session и валидируемый RecoveryPlan (Track A1)"
+  },
+  "REQ-09": {
+    "entity_id": "b19a3d2c-132d-4050-a88b-e4af78e5e067",
+    "rev": 1,
+    "digest": "2db040166448d612a4c7048dcf1521eb9c83352293b965078d41aedb0780ad5c",
+    "kind": "requirement",
+    "normative_status": "draft",
+    "title": "Двухуровневая модульная индексация, Hybrid SelectiveLoader и 4-уровневое обогащение метаданных (Track B)"
+  },
+  "REQ-10": {
+    "entity_id": "fac18cdd-b7c6-4cf4-86be-87f8a8cb4b63",
+    "rev": 1,
+    "digest": "44334e08ddedfcf670b93a669835e68294602cd2184d4b187fa1883f8206be3d",
+    "kind": "requirement",
+    "normative_status": "draft",
+    "title": "Сценарный Policy Runtime (Schema v1, require operation/outcome, 4-значный applies_if, JsonLogic vs CEL spike) и единый Semantic Resolution с кэшем и обратной инвалидацией (Tracks C & D)"
+  },
+  "REQ-11": {
+    "entity_id": "9a87892d-b23d-4c93-b092-0ceb7f87cc5b",
+    "rev": 1,
+    "digest": "4951656133626ab761d110a4f95f97778b82a7b804b9ad08997f1ade12e7e722",
+    "kind": "requirement",
+    "normative_status": "draft",
+    "title": "Производные структурные преобразования + Scoped Overlays с 3-way diff, интеграция Hermes через staging proposals (Модель 2) и Evidence-based Curator без автономного расширения полномочий (Track E)"
+  },
+  "CHK-12": {
+    "entity_id": "b5aedd92-46e0-4d0c-99b7-e3dde99dad2a",
+    "rev": 1,
+    "digest": "3f76c3d1fc7cf5189ee17c65387064ae072e23464a1965435e90e022817a81b4",
+    "kind": "check_action",
+    "normative_status": "draft",
+    "title": "Реальные model-in-the-loop dual-harness E2E (Codex Desktop + Antigravity) на frozen holdout со справедливым baseline N и абляциями A/B/C/D (Track A2)"
+  }
+}

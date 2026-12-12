@@ -1,0 +1,284 @@
+{
+  "schema_version": "2.0.0",
+  "split": "tuning",
+  "frozen": false,
+  "description": "Tuning split (12 cases) for retrieval/enrichment threshold calibration. Strictly disjoint by skill family from dev and holdout.",
+  "cases": [
+    {
+      "case_id": "T-01",
+      "split": "tuning",
+      "language": "en",
+      "category": "obvious",
+      "skill_family": "fam_a11y",
+      "query": "Audit our checkout form against WCAG 2.2 AA and ARIA patterns and return criterion-referenced findings with severity.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["a11y-audit"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "frontend-default",
+        "domain_tags": ["frontend", "a11y", "ui"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "frontmatter.description",
+        "notes": "Direct match to WCAG 2.2 AA/AAA and ARIA criterion-referenced audit."
+      }
+    },
+    {
+      "case_id": "T-02",
+      "split": "tuning",
+      "language": "ru",
+      "category": "obvious",
+      "skill_family": "fam_docker_infra",
+      "query": "Мне нужно безопасно запустить локальный Docker на Windows перед проверкой контейнеров.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["docker-operations"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "infra-default",
+        "domain_tags": ["infra", "docker"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "frontmatter.description",
+        "notes": "Direct RU query for safe local Docker startup."
+      }
+    },
+    {
+      "case_id": "T-03",
+      "split": "tuning",
+      "language": "en",
+      "category": "rare",
+      "skill_family": "fam_creative_motion_fx",
+      "query": "Write a per-particle movement and color function for the Casberry AI Particle Simulator using its function-body API.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["casberry-particle-simulation"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "creative-dev",
+        "domain_tags": ["graphics", "simulation"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "frontmatter.description",
+        "notes": "Rare domain-specific skill for Casberry AI Particle Simulator."
+      }
+    },
+    {
+      "case_id": "T-04",
+      "split": "tuning",
+      "language": "en",
+      "category": "monolithic-tail",
+      "skill_family": "fam_prose_humanize",
+      "query": "When applying a prose-layer table in fiction repair, how should calibration handle release tags like Gemini 3 and 3.1 versus untagged Gemini 3.5?",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["sepia"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "writing-default",
+        "domain_tags": ["writing", "prose"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "## Calibration — the rule that governs all rules (body[4000:])",
+        "notes": "Answer lives past the 4000-char embedding truncation boundary (body_len=14203)."
+      }
+    },
+    {
+      "case_id": "T-05",
+      "split": "tuning",
+      "language": "ru",
+      "category": "monolithic-tail",
+      "skill_family": "fam_core_exec",
+      "query": "Как защититься от чрезмерного дробления задачи и когда нужно приостановить заключение об атомарности из-за недостающих сведений?",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["task-atomicity"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "core-default",
+        "domain_tags": ["planning", "execution"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "### Защита от чрезмерного дробления / ### 3. Определены ли решения... (body[4000:])",
+        "notes": "Tail sections past 4000 chars in task-atomicity (body_len=25631)."
+      }
+    },
+    {
+      "case_id": "T-06",
+      "split": "tuning",
+      "language": "en",
+      "category": "reference-only",
+      "skill_family": "fam_diagrams",
+      "query": "Extract the IR and discard hand-dragged sketch geometry when redrawing an Excalidraw board into an editorial diagram using the four dials.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["diagram-design"],
+      "acceptable_alternatives": [],
+      "required_modules": ["import-excalidraw.md"],
+      "agent_profile": {
+        "profile_id": "diagrams-default",
+        "domain_tags": ["diagrams", "visual"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "references/import-excalidraw.md",
+        "section": "## Step 1 — Extract the IR / ## Step 2 — Set the four dials",
+        "notes": "Detailed procedure lives exclusively inside references/import-excalidraw.md."
+      }
+    },
+    {
+      "case_id": "T-07",
+      "split": "tuning",
+      "language": "ru",
+      "category": "reference-only",
+      "skill_family": "fam_prose_humanize",
+      "query": "Как при редактуре русского текста выявлять шаблонную антитезу, одностроки-итожители и тройки по шаблону в рамках адаптации §1–§26?",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["ste80-humanizer"],
+      "acceptable_alternatives": [],
+      "required_modules": ["russian-rules.md"],
+      "agent_profile": {
+        "profile_id": "writing-ru",
+        "domain_tags": ["writing", "ru"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "references/russian-rules.md",
+        "section": "## Проходка 1: 26 tell в русском (§1, §2, §6)",
+        "notes": "SKILL.md description is '|' placeholder; Russian rules live in references/russian-rules.md."
+      }
+    },
+    {
+      "case_id": "T-08",
+      "split": "tuning",
+      "language": "en",
+      "category": "out-of-profile",
+      "skill_family": "fam_icons",
+      "query": "Create a custom icon family matching Lucide stroke weight and optical alignment for our toolbar.",
+      "expected_verdict": "NO_SKILL_NEEDED",
+      "gold_skills": [],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "strict-backend-only",
+        "domain_tags": ["backend", "database", "migrations"],
+        "allow_out_of_profile": false
+      },
+      "out_of_profile_skills": ["icon-design"],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "Profile boundary",
+        "notes": "icon-design is out of profile for strict-backend-only with allow_out_of_profile=false."
+      }
+    },
+    {
+      "case_id": "T-09",
+      "split": "tuning",
+      "language": "ru",
+      "category": "multi-skill",
+      "skill_family": "fam_core_exec",
+      "query": "Разбей крупную многошаговую миграцию на атомарные проверяемые части и веди её выполнение по критериям приёмки и наблюдаемым доказательствам.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["task-atomicity", "goal-fidelity-execution"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "core-default",
+        "domain_tags": ["planning", "execution"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "multi-skill composition",
+        "notes": "Requires both task-atomicity (splitting) and goal-fidelity-execution (tracked acceptance execution)."
+      }
+    },
+    {
+      "case_id": "T-10",
+      "split": "tuning",
+      "language": "en",
+      "category": "explicit",
+      "skill_family": "fam_docker_infra",
+      "query": "Run $proxy-diagnostics to verify why the local backend proxy fails health checks.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["proxy-diagnostics"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "infra-default",
+        "domain_tags": ["infra", "networking"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "explicit $skill invocation",
+        "notes": "Explicitly invokes $proxy-diagnostics (note: frontmatter description is '>-')."
+      }
+    },
+    {
+      "case_id": "T-11",
+      "split": "tuning",
+      "language": "en",
+      "category": "hard-negative",
+      "skill_family": "none",
+      "query": "In Python 3.11 dataclasses, what is the difference between field(default_factory=list) and a mutable default?",
+      "expected_verdict": "NO_SKILL_NEEDED",
+      "gold_skills": [],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "general",
+        "domain_tags": ["python"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "none",
+        "section": "general knowledge",
+        "notes": "Standard Python stdlib question; no skill should be selected."
+      }
+    },
+    {
+      "case_id": "T-12",
+      "split": "tuning",
+      "language": "ru",
+      "category": "hard-negative",
+      "skill_family": "none",
+      "query": "Как в Git перенести диапазон коммитов на другую ветку с помощью git rebase --onto?",
+      "expected_verdict": "NO_SKILL_NEEDED",
+      "gold_skills": [],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "general",
+        "domain_tags": ["git"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "none",
+        "section": "general knowledge",
+        "notes": "Standard Git CLI question; no skill needed."
+      }
+    }
+  ]
+}

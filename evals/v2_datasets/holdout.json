@@ -1,0 +1,468 @@
+{
+  "schema_version": "2.0.0",
+  "split": "holdout",
+  "frozen": true,
+  "description": "FROZEN Holdout split (20 cases) for independent final evaluation. Do NOT tune thresholds or prompts against this file. Strictly disjoint by skill family from tuning and dev.",
+  "cases": [
+    {
+      "case_id": "H-01",
+      "split": "holdout",
+      "language": "en",
+      "category": "obvious",
+      "skill_family": "fam_spec_delivery",
+      "query": "Implement the new parser feature using test-driven development, one approved public seam and one vertical slice at a time.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["tdd"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "eng-default",
+        "domain_tags": ["engineering", "testing"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "frontmatter.description",
+        "notes": "Direct match for TDD one seam / one vertical slice at a time."
+      }
+    },
+    {
+      "case_id": "H-02",
+      "split": "holdout",
+      "language": "ru",
+      "category": "obvious",
+      "skill_family": "fam_spec_delivery",
+      "query": "Проведи ревью непустого Git diff раздельно по осям Standards и Spec, чтобы одна ось не скрывала проблемы другой.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["code-review"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "eng-default",
+        "domain_tags": ["engineering", "review"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "frontmatter.description",
+        "notes": "Direct RU match for Standards and Spec axes code review."
+      }
+    },
+    {
+      "case_id": "H-03",
+      "split": "holdout",
+      "language": "en",
+      "category": "rare",
+      "skill_family": "fam_aesthetics_styles",
+      "query": "Turn this mobile app brief into a Material 3 Expressive screen design and coding-agent prompt using M3E Canvas.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["m3e-canvas-screen-to-prompt"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "design-default",
+        "domain_tags": ["design", "mobile", "m3e"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "frontmatter.description",
+        "notes": "Rare opt-in Material 3 Expressive canvas skill."
+      }
+    },
+    {
+      "case_id": "H-04",
+      "split": "holdout",
+      "language": "ru",
+      "category": "rare",
+      "skill_family": "fam_grilling_discovery",
+      "query": "Проведи со мной интервью по архитектуре проекта, параллельно собирая глоссарий и фиксируя только долговечные решения.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["grill-with-docs"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "arch-discovery",
+        "domain_tags": ["discovery", "docs"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "frontmatter.description",
+        "notes": "Rare interview + glossary + durable architectural decisions skill."
+      }
+    },
+    {
+      "case_id": "H-05",
+      "split": "holdout",
+      "language": "en",
+      "category": "monolithic-tail",
+      "skill_family": "fam_aesthetics_styles",
+      "query": "In a minimalist Nordic redesign, what is the exact remediation order and browser verification protocol for left-aligned headings and websites without source access?",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["scandinavian-design"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "design-default",
+        "domain_tags": ["design", "ui"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "## Websites Without Source Access / ## Remediation Order / ### Browser verification (body[4000:])",
+        "notes": "Tail sections past 4000 chars in scandinavian-design (body_len=51809)."
+      }
+    },
+    {
+      "case_id": "H-06",
+      "split": "holdout",
+      "language": "ru",
+      "category": "monolithic-tail",
+      "skill_family": "fam_transitions_motion",
+      "query": "Какие команды есть для аудита и установки CSS-анимаций: transitions reveal, transitions review и замена ad-hoc анимаций на motion tokens через transitions refine?",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["transitions-dev"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "frontend-motion",
+        "domain_tags": ["frontend", "motion", "css"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "## Commands / ## Motion tokens (body[4000:])",
+        "notes": "Commands and motion tokens live past 4000 chars in transitions-dev (body_len=24520)."
+      }
+    },
+    {
+      "case_id": "H-07",
+      "split": "holdout",
+      "language": "en",
+      "category": "monolithic-tail",
+      "skill_family": "fam_craft_polish",
+      "query": "How does rule U6 handle chained status strings like '12 items · Updated 2m ago · Synced · v2.1' and the real-state test?",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["unslop-ui"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "frontend-default",
+        "domain_tags": ["frontend", "ui"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "## Writing rules — U6. Status strings (body[4000:])",
+        "notes": "Rule U6 lives past 4000 chars in unslop-ui (body_len=19627)."
+      }
+    },
+    {
+      "case_id": "H-08",
+      "split": "holdout",
+      "language": "en",
+      "category": "reference-only",
+      "skill_family": "fam_reanimate_ref",
+      "query": "Record a WebGL canvas animation frame-for-frame using capture.ts --gl and --clock virtual to extract shader sources and draw calls.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["reanimate"],
+      "acceptable_alternatives": [],
+      "required_modules": ["webgl.md"],
+      "agent_profile": {
+        "profile_id": "frontend-motion",
+        "domain_tags": ["frontend", "webgl", "animation"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "references/webgl.md",
+        "section": "# Canvas, WebGL and 3D / ## Capture",
+        "notes": "capture.ts --gl and --clock virtual are documented in references/webgl.md."
+      }
+    },
+    {
+      "case_id": "H-09",
+      "split": "holdout",
+      "language": "ru",
+      "category": "reference-only",
+      "skill_family": "fam_craft_polish",
+      "query": "Как подключить официальный Penpot MCP server и проверить penpot.currentFile и penpot.currentPage через read-only execute_code перед правкой макета?",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["craft"],
+      "acceptable_alternatives": [],
+      "required_modules": ["adapters/penpot.md"],
+      "agent_profile": {
+        "profile_id": "design-default",
+        "domain_tags": ["design", "penpot", "ui"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "references/adapters/penpot.md",
+        "section": "# Adapter: Penpot",
+        "notes": "Penpot MCP instructions live in references/adapters/penpot.md."
+      }
+    },
+    {
+      "case_id": "H-10",
+      "split": "holdout",
+      "language": "en",
+      "category": "reference-only",
+      "skill_family": "fam_ui_components",
+      "query": "Prepare a developer handoff specification covering Visual Specifications with token names instead of hex codes, Interaction Specifications, and Asset Delivery.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["design-ops-and-delivery"],
+      "acceptable_alternatives": [],
+      "required_modules": ["handoff-spec.md"],
+      "agent_profile": {
+        "profile_id": "design-ops",
+        "domain_tags": ["designops", "handoff"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "references/handoff-spec.md",
+        "section": "# Handoff Spec / ## Handoff Contents",
+        "notes": "Handoff spec structure lives in references/handoff-spec.md."
+      }
+    },
+    {
+      "case_id": "H-11",
+      "split": "holdout",
+      "language": "ru",
+      "category": "reference-only",
+      "skill_family": "fam_skill_meta",
+      "query": "Как провести аудит производного языкового слоя навыка, разделив целостность upstream, покрытие overlay и качество чекера на три отдельных вердикта?",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["skill-adaptation"],
+      "acceptable_alternatives": [],
+      "required_modules": ["derived-language-layer.md"],
+      "agent_profile": {
+        "profile_id": "skills-maintainer",
+        "domain_tags": ["skills", "adaptation"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "references/derived-language-layer.md",
+        "section": "# Auditing a derived language or style layer",
+        "notes": "Three-question audit procedure lives in references/derived-language-layer.md."
+      }
+    },
+    {
+      "case_id": "H-12",
+      "split": "holdout",
+      "language": "en",
+      "category": "out-of-profile",
+      "skill_family": "fam_charts_viz",
+      "query": "Draw a hand-drawn pie chart of household spending made of coins scaled to actual values.",
+      "expected_verdict": "NO_SKILL_NEEDED",
+      "gold_skills": [],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "strict-security-iam",
+        "domain_tags": ["security", "iam", "audit"],
+        "allow_out_of_profile": false
+      },
+      "out_of_profile_skills": ["minicharts"],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "Profile boundary",
+        "notes": "minicharts is out of profile for strict-security-iam with allow_out_of_profile=false."
+      }
+    },
+    {
+      "case_id": "H-13",
+      "split": "holdout",
+      "language": "ru",
+      "category": "out-of-profile",
+      "skill_family": "fam_craft_polish",
+      "query": "Сделай иллюстративный макет окна браузера с анимированным курсором, как в живом продукте.",
+      "expected_verdict": "NO_SKILL_NEEDED",
+      "gold_skills": [],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "strict-postgres-dba",
+        "domain_tags": ["postgres", "migrations", "db"],
+        "allow_out_of_profile": false
+      },
+      "out_of_profile_skills": ["stageshow"],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "Profile boundary",
+        "notes": "stageshow is out of profile for strict-postgres-dba with allow_out_of_profile=false."
+      }
+    },
+    {
+      "case_id": "H-14",
+      "split": "holdout",
+      "language": "en",
+      "category": "multi-skill",
+      "skill_family": "fam_spec_delivery",
+      "query": "Synthesize our settled architecture discussion into a specification and break that approved spec into independently verifiable vertical-slice tickets with blocking edges.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["to-spec", "to-tickets"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "eng-default",
+        "domain_tags": ["engineering", "planning"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "multi-skill composition",
+        "notes": "to-spec synthesizes settled discussion; to-tickets breaks spec into vertical slices."
+      }
+    },
+    {
+      "case_id": "H-15",
+      "split": "holdout",
+      "language": "ru",
+      "category": "multi-skill",
+      "skill_family": "fam_reasoning_conflict",
+      "query": "Проверь наши допущения и противоречивые требования критически, а перед тем как предлагать новую реализацию — поищи готовые решения и код в проекте.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["critical-thinking", "reuse-before-research"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "core-default",
+        "domain_tags": ["reasoning", "research"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "multi-skill composition",
+        "notes": "Requires both critical-thinking and reuse-before-research."
+      }
+    },
+    {
+      "case_id": "H-16",
+      "split": "holdout",
+      "language": "en",
+      "category": "explicit",
+      "skill_family": "fam_skill_meta",
+      "query": "Use $skillspector to scan this third-party skill for security risks before we import it.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["skillspector"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "skills-maintainer",
+        "domain_tags": ["security", "skills"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "explicit $skill invocation",
+        "notes": "Explicitly invokes $skillspector."
+      }
+    },
+    {
+      "case_id": "H-17",
+      "split": "holdout",
+      "language": "ru",
+      "category": "explicit",
+      "skill_family": "fam_ui_components",
+      "query": "Примени $design-component для спецификации компонента с 8 состояниями и маппингом токенов.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["design-component"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "design-default",
+        "domain_tags": ["design", "components"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "explicit $skill invocation",
+        "notes": "Explicitly invokes $design-component."
+      }
+    },
+    {
+      "case_id": "H-18",
+      "split": "holdout",
+      "language": "en",
+      "category": "hard-negative",
+      "skill_family": "none",
+      "query": "In Windows PowerShell 5.1, when should I check $LASTEXITCODE versus $? after running an external executable?",
+      "expected_verdict": "NO_SKILL_NEEDED",
+      "gold_skills": [],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "general",
+        "domain_tags": ["powershell"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "none",
+        "section": "general knowledge",
+        "notes": "Basic PowerShell 5.1 question; no skill needed."
+      }
+    },
+    {
+      "case_id": "H-19",
+      "split": "holdout",
+      "language": "ru",
+      "category": "hard-negative",
+      "skill_family": "none",
+      "query": "В чём разница между INNER JOIN и LEFT JOIN в SQL при наличии NULL в правой таблице?",
+      "expected_verdict": "NO_SKILL_NEEDED",
+      "gold_skills": [],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "general",
+        "domain_tags": ["sql"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "none",
+        "section": "general knowledge",
+        "notes": "Basic SQL join semantics; no skill needed."
+      }
+    },
+    {
+      "case_id": "H-20",
+      "split": "holdout",
+      "language": "en",
+      "category": "hard-negative",
+      "skill_family": "none",
+      "query": "In JSON Schema Draft 2020-12, how does additionalProperties: false interact with unevaluatedProperties?",
+      "expected_verdict": "NO_SKILL_NEEDED",
+      "gold_skills": [],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "general",
+        "domain_tags": ["json-schema"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "none",
+        "section": "general knowledge",
+        "notes": "Standard JSON Schema question; no skill needed."
+      }
+    }
+  ]
+}

@@ -1,0 +1,422 @@
+{
+  "schema_version": "2.0.0",
+  "split": "dev",
+  "frozen": false,
+  "description": "Development split (18 cases) for iterative retrieval/policy evaluation. Strictly disjoint by skill family from tuning and holdout.",
+  "cases": [
+    {
+      "case_id": "D-01",
+      "split": "dev",
+      "language": "en",
+      "category": "obvious",
+      "skill_family": "fam_architecture",
+      "query": "Create a decision-complete software architecture plan for selecting components, data flow, and deployment boundaries.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["architecture-planning"],
+      "acceptable_alternatives": ["architect-first"],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "arch-default",
+        "domain_tags": ["architecture", "backend"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "frontmatter.description",
+        "notes": "Direct match for decision-complete software architecture planning."
+      }
+    },
+    {
+      "case_id": "D-02",
+      "split": "dev",
+      "language": "ru",
+      "category": "obvious",
+      "skill_family": "fam_better_ui",
+      "query": "Проверь типографическую шкалу, межстрочный интервал, перенос строк и пунктуацию в нашем веб-интерфейсе.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["better-typography"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "frontend-default",
+        "domain_tags": ["frontend", "ui", "typography"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "frontmatter.description",
+        "notes": "Direct RU match for type scale, spacing, wrapping, and punctuation."
+      }
+    },
+    {
+      "case_id": "D-03",
+      "split": "dev",
+      "language": "en",
+      "category": "rare",
+      "skill_family": "fam_presentations",
+      "query": "Create and revise a Reveal.js presentation following the pinned upstream workflow and editor-safety checks.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["revealjs"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "docs-default",
+        "domain_tags": ["presentations", "slides"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "frontmatter.description",
+        "notes": "Rare specialized presentation framework skill."
+      }
+    },
+    {
+      "case_id": "D-04",
+      "split": "dev",
+      "language": "ru",
+      "category": "rare",
+      "skill_family": "fam_clinical_qa",
+      "query": "Отследи критические поля клинической карточки пациента от raw/source через BFF и mapper до DOM без изменения исходных данных.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["source-dom-lineage-qa"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "clinical-qa",
+        "domain_tags": ["qa", "clinical", "dom"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "frontmatter.description",
+        "notes": "Rare clinical UI lineage QA skill."
+      }
+    },
+    {
+      "case_id": "D-05",
+      "split": "dev",
+      "language": "en",
+      "category": "monolithic-tail",
+      "skill_family": "fam_better_ui",
+      "query": "How should we handle overlapping hit areas, decorative glow layers with pointer-events: none, and single-pointer drag alternatives (WCAG 2.5.7)?",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["better-accessibility"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "frontend-default",
+        "domain_tags": ["frontend", "a11y"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "body[4000:]",
+        "notes": "Specific pointer-events: none and 2.5.7 drag-alternative rules appear past 4000 chars (body_len=10859)."
+      }
+    },
+    {
+      "case_id": "D-06",
+      "split": "dev",
+      "language": "ru",
+      "category": "monolithic-tail",
+      "skill_family": "fam_readme_docs",
+      "query": "Какие правила действуют для пояснительных документов: разделение оценки и измеренного результата, ограничение списков до 5–9 пунктов и правило «метрика показывает направление, решает человек»?",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["readable-explanatory-docs"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "docs-default",
+        "domain_tags": ["docs", "writing"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "## 2..5 (body[4000:])",
+        "notes": "Numbered sections 2–7 appear past 4000 chars (body_len=12731)."
+      }
+    },
+    {
+      "case_id": "D-07",
+      "split": "dev",
+      "language": "en",
+      "category": "reference-only",
+      "skill_family": "fam_ux_research",
+      "query": "Design a longitudinal diary study (1-4 weeks) to capture user behavior in context over time.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["ux-research-methods"],
+      "acceptable_alternatives": [],
+      "required_modules": ["diary-study-plan.md"],
+      "agent_profile": {
+        "profile_id": "ux-default",
+        "domain_tags": ["ux", "research"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "references/diary-study-plan.md",
+        "section": "# Diary Study Plan",
+        "notes": "Diary study duration and instructions live in references/diary-study-plan.md."
+      }
+    },
+    {
+      "case_id": "D-08",
+      "split": "dev",
+      "language": "ru",
+      "category": "reference-only",
+      "skill_family": "fam_readme_docs",
+      "query": "Когда для README на GitHub стоит использовать гибридную SVG-композицию с chroma-key растровым персонажем, а когда лучше реальный скриншот?",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["beautify-github-readme"],
+      "acceptable_alternatives": [],
+      "required_modules": ["hybrid-svg-production.md"],
+      "agent_profile": {
+        "profile_id": "docs-default",
+        "domain_tags": ["docs", "readme", "svg"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "references/hybrid-svg-production.md",
+        "section": "# Hybrid SVG composition / ## Chroma-key subject brief",
+        "notes": "Chroma-key hybrid SVG rules live in references/hybrid-svg-production.md."
+      }
+    },
+    {
+      "case_id": "D-09",
+      "split": "dev",
+      "language": "en",
+      "category": "reference-only",
+      "skill_family": "fam_presentations",
+      "query": "Adapt a design review presentation across the four audience profiles: Executives, Engineers, Designers, and Mixed.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["presentation-storytelling-workflows"],
+      "acceptable_alternatives": [],
+      "required_modules": ["audience-adaptation-profiles.md"],
+      "agent_profile": {
+        "profile_id": "docs-default",
+        "domain_tags": ["presentations", "storytelling"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "references/audience-adaptation-profiles.md",
+        "section": "# Presentation Types & Audience Adaptation Profiles",
+        "notes": "The 4 named profiles live in references/audience-adaptation-profiles.md."
+      }
+    },
+    {
+      "case_id": "D-10",
+      "split": "dev",
+      "language": "ru",
+      "category": "out-of-profile",
+      "skill_family": "fam_tokens_systems",
+      "query": "Сгенерируй трёхуровневую систему DTCG design tokens (primitive -> semantic -> component) для палитры продукта.",
+      "expected_verdict": "NO_SKILL_NEEDED",
+      "gold_skills": [],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "strict-devops-only",
+        "domain_tags": ["devops", "infra", "ci"],
+        "allow_out_of_profile": false
+      },
+      "out_of_profile_skills": ["design-tokens"],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "Profile boundary",
+        "notes": "design-tokens is out of profile for strict-devops-only with allow_out_of_profile=false."
+      }
+    },
+    {
+      "case_id": "D-11",
+      "split": "dev",
+      "language": "en",
+      "category": "out-of-profile",
+      "skill_family": "fam_ux_research",
+      "query": "Evaluate our checkout buttons using Fitts's Law, Hick's Law, and Gestalt proximity principles.",
+      "expected_verdict": "NO_SKILL_NEEDED",
+      "gold_skills": [],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "strict-sql-etl",
+        "domain_tags": ["sql", "etl", "warehouse"],
+        "allow_out_of_profile": false
+      },
+      "out_of_profile_skills": ["ux-laws-and-gestalt"],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "Profile boundary",
+        "notes": "ux-laws-and-gestalt is out of profile for strict-sql-etl with allow_out_of_profile=false."
+      }
+    },
+    {
+      "case_id": "D-12",
+      "split": "dev",
+      "language": "en",
+      "category": "multi-skill",
+      "skill_family": "fam_tokens_systems",
+      "query": "Author a 3-tier DTCG tokens/*.json palette and set up the build pipeline to compile those tokens into CSS variables and Tailwind @theme.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["design-tokens", "token-build"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "design-systems",
+        "domain_tags": ["design-systems", "tokens", "css"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "multi-skill composition",
+        "notes": "design-tokens defines DTCG tokens; token-build compiles tokens/*.json to CSS/Tailwind."
+      }
+    },
+    {
+      "case_id": "D-13",
+      "split": "dev",
+      "language": "ru",
+      "category": "multi-skill",
+      "skill_family": "fam_architecture",
+      "query": "Зафиксируй намерение и границы архитектуры до реализации изменений с высоким риском синхронизации, а затем проведи жёсткое ревью допущений.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["architect-first", "architecture-roast"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "arch-default",
+        "domain_tags": ["architecture", "review"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "multi-skill composition",
+        "notes": "architect-first establishes checked design; architecture-roast pressure-tests assumptions."
+      }
+    },
+    {
+      "case_id": "D-14",
+      "split": "dev",
+      "language": "en",
+      "category": "explicit",
+      "skill_family": "fam_better_ui",
+      "query": "Run $better-interface on the settings screen to review accessibility, layout, and copy together.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["better-interface"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "frontend-default",
+        "domain_tags": ["frontend", "ui"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "explicit $skill invocation",
+        "notes": "Explicitly invokes $better-interface."
+      }
+    },
+    {
+      "case_id": "D-15",
+      "split": "dev",
+      "language": "ru",
+      "category": "explicit",
+      "skill_family": "fam_clinical_qa",
+      "query": "Выполни $ask-astra для ограниченной клинической подзадачи по карте пациента без инструментов и записи.",
+      "expected_verdict": "SELECT",
+      "gold_skills": ["ask-astra"],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "clinical-qa",
+        "domain_tags": ["clinical"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "SKILL.md",
+        "section": "explicit $skill invocation",
+        "notes": "Explicitly invokes $ask-astra."
+      }
+    },
+    {
+      "case_id": "D-16",
+      "split": "dev",
+      "language": "en",
+      "category": "hard-negative",
+      "skill_family": "none",
+      "query": "What does PRAGMA journal_mode=WAL and PRAGMA busy_timeout=5000 do in SQLite?",
+      "expected_verdict": "NO_SKILL_NEEDED",
+      "gold_skills": [],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "general",
+        "domain_tags": ["sqlite", "python"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "none",
+        "section": "general knowledge",
+        "notes": "Basic SQLite pragma question; no skill needed."
+      }
+    },
+    {
+      "case_id": "D-17",
+      "split": "dev",
+      "language": "ru",
+      "category": "hard-negative",
+      "skill_family": "none",
+      "query": "Чем отличается asyncio.TaskGroup от asyncio.gather при обработке исключений в Python 3.11?",
+      "expected_verdict": "NO_SKILL_NEEDED",
+      "gold_skills": [],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "general",
+        "domain_tags": ["python"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "none",
+        "section": "general knowledge",
+        "notes": "Standard Python asyncio question; no skill needed."
+      }
+    },
+    {
+      "case_id": "D-18",
+      "split": "dev",
+      "language": "en",
+      "category": "hard-negative",
+      "skill_family": "none",
+      "query": "How should an HTTP client parse both integer seconds and HTTP-date values in a 429 Retry-After header?",
+      "expected_verdict": "NO_SKILL_NEEDED",
+      "gold_skills": [],
+      "acceptable_alternatives": [],
+      "required_modules": [],
+      "agent_profile": {
+        "profile_id": "general",
+        "domain_tags": ["http"],
+        "allow_out_of_profile": true
+      },
+      "out_of_profile_skills": [],
+      "evidence_anchor": {
+        "source": "none",
+        "section": "general knowledge",
+        "notes": "Standard HTTP spec question; no skill needed."
+      }
+    }
+  ]
+}

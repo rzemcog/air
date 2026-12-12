@@ -1,0 +1,651 @@
+{
+  "python_version": "3.11.15",
+  "complexity_loc": {
+    "JsonLogic4_loc": 114,
+    "TypedCEL_loc": 236
+  },
+  "engines": {
+    "JsonLogic4": {
+      "truth_table_passed": 35,
+      "truth_table_total": 35,
+      "scenarios_passed": 7,
+      "scenarios_total": 7,
+      "latency": {
+        "p50_us": 19.3,
+        "p95_us": 20.2,
+        "iterations": 500
+      },
+      "truth_table_results": [
+        {
+          "case": "NOT TRUE",
+          "expected": "FALSE",
+          "actual": "FALSE",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "NOT FALSE",
+          "expected": "TRUE",
+          "actual": "TRUE",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "NOT UNKNOWN",
+          "expected": "UNKNOWN",
+          "actual": "UNKNOWN",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "NOT ERROR",
+          "expected": "ERROR",
+          "actual": "ERROR",
+          "passed": true,
+          "diagnostic": "NON_BOOL_PREDICATE"
+        },
+        {
+          "case": "TRUE AND TRUE",
+          "expected": "TRUE",
+          "actual": "TRUE",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "TRUE AND FALSE",
+          "expected": "FALSE",
+          "actual": "FALSE",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "TRUE AND UNKNOWN",
+          "expected": "UNKNOWN",
+          "actual": "UNKNOWN",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "FALSE AND UNKNOWN",
+          "expected": "FALSE",
+          "actual": "FALSE",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "UNKNOWN AND UNKNOWN",
+          "expected": "UNKNOWN",
+          "actual": "UNKNOWN",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "FALSE AND ERROR",
+          "expected": "ERROR",
+          "actual": "ERROR",
+          "passed": true,
+          "diagnostic": "TYPE_MISMATCH"
+        },
+        {
+          "case": "FALSE OR FALSE",
+          "expected": "FALSE",
+          "actual": "FALSE",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "TRUE OR FALSE",
+          "expected": "TRUE",
+          "actual": "TRUE",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "FALSE OR UNKNOWN",
+          "expected": "UNKNOWN",
+          "actual": "UNKNOWN",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "TRUE OR UNKNOWN",
+          "expected": "TRUE",
+          "actual": "TRUE",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "TRUE OR ERROR",
+          "expected": "ERROR",
+          "actual": "ERROR",
+          "passed": true,
+          "diagnostic": "TYPE_MISMATCH"
+        },
+        {
+          "case": "INT CMP TRUE",
+          "expected": "TRUE",
+          "actual": "TRUE",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "MISSING CMP UNKNOWN",
+          "expected": "UNKNOWN",
+          "actual": "UNKNOWN",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "BOOL VS INT ERROR",
+          "expected": "ERROR",
+          "actual": "ERROR",
+          "passed": true,
+          "diagnostic": "TYPE_MISMATCH"
+        },
+        {
+          "case": "STR VS INT ORD ERROR",
+          "expected": "ERROR",
+          "actual": "ERROR",
+          "passed": true,
+          "diagnostic": "TYPE_MISMATCH"
+        },
+        {
+          "case": "FORBID+TRUE",
+          "expected": "BLOCKED_FORBID",
+          "actual": "BLOCKED_FORBID",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "FORBID+FALSE",
+          "expected": "NO_EFFECT",
+          "actual": "NO_EFFECT",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "FORBID+UNKNOWN",
+          "expected": "BLOCKED_UNKNOWN",
+          "actual": "BLOCKED_UNKNOWN",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "FORBID+ERROR",
+          "expected": "BLOCKED_ERROR",
+          "actual": "BLOCKED_ERROR",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "REQUIRE+TRUE",
+          "expected": "OBLIGATION_ACTIVE",
+          "actual": "OBLIGATION_ACTIVE",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "REQUIRE+FALSE",
+          "expected": "NO_EFFECT",
+          "actual": "NO_EFFECT",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "REQUIRE+UNKNOWN",
+          "expected": "OBLIGATION_UNRESOLVED",
+          "actual": "OBLIGATION_UNRESOLVED",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "REQUIRE+ERROR",
+          "expected": "BLOCKED_ERROR",
+          "actual": "BLOCKED_ERROR",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "PREFER+TRUE",
+          "expected": "PREFERENCE_APPLIED",
+          "actual": "PREFERENCE_APPLIED",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "PREFER+FALSE",
+          "expected": "NO_EFFECT",
+          "actual": "NO_EFFECT",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "PREFER+UNKNOWN",
+          "expected": "PREFERENCE_SKIPPED",
+          "actual": "PREFERENCE_SKIPPED",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "PREFER+ERROR",
+          "expected": "PREFERENCE_SKIPPED",
+          "actual": "PREFERENCE_SKIPPED",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "PERMIT+TRUE+HOST_OK",
+          "expected": "AIR_PERMITTED",
+          "actual": "AIR_PERMITTED",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "PERMIT+TRUE+HOST_DENY",
+          "expected": "NOT_PERMITTED",
+          "actual": "NOT_PERMITTED",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "PERMIT+UNKNOWN",
+          "expected": "NOT_PERMITTED",
+          "actual": "NOT_PERMITTED",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "PERMIT+ERROR",
+          "expected": "NOT_PERMITTED",
+          "actual": "NOT_PERMITTED",
+          "passed": true,
+          "diagnostic": null
+        }
+      ],
+      "scenario_results": [
+        {
+          "id": "S1",
+          "name": "Tracked task ledger continuity",
+          "passed": true,
+          "details": {
+            "ok_impl": "tool:update_steps",
+            "unk_status": "UNRESOLVED_OBLIGATIONS"
+          }
+        },
+        {
+          "id": "S2",
+          "name": "Write under limited host authority",
+          "passed": true,
+          "details": {
+            "host_deny": "BLOCKED_HOST",
+            "no_user_auth": "BLOCKED_FORBID"
+          }
+        },
+        {
+          "id": "S3",
+          "name": "Independent outcome verification (vertical slice)",
+          "passed": true,
+          "details": {
+            "impl": "tool:pytest_runner",
+            "recovery_triggered": true
+          }
+        },
+        {
+          "id": "S4",
+          "name": "Material instruction conflict",
+          "passed": true,
+          "details": {
+            "status": "BLOCKED_RESOLUTION"
+          }
+        },
+        {
+          "id": "S5",
+          "name": "Two skills implementing same capability",
+          "passed": true,
+          "details": {
+            "selected_impl": "skill:review_b"
+          }
+        },
+        {
+          "id": "S6",
+          "name": "Mid-session user directive change",
+          "passed": true,
+          "details": {
+            "rev1": "ALLOWED",
+            "rev2": "BLOCKED_FORBID"
+          }
+        },
+        {
+          "id": "S7",
+          "name": "Overlay/upstream update invalidating compatibility",
+          "passed": true,
+          "details": {
+            "match": "ALLOWED",
+            "drift": "BLOCKED_FORBID"
+          }
+        }
+      ]
+    },
+    "TypedCEL": {
+      "truth_table_passed": 35,
+      "truth_table_total": 35,
+      "scenarios_passed": 7,
+      "scenarios_total": 7,
+      "latency": {
+        "p50_us": 16.7,
+        "p95_us": 17.8,
+        "iterations": 500
+      },
+      "truth_table_results": [
+        {
+          "case": "NOT TRUE",
+          "expected": "FALSE",
+          "actual": "FALSE",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "NOT FALSE",
+          "expected": "TRUE",
+          "actual": "TRUE",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "NOT UNKNOWN",
+          "expected": "UNKNOWN",
+          "actual": "UNKNOWN",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "NOT ERROR",
+          "expected": "ERROR",
+          "actual": "ERROR",
+          "passed": true,
+          "diagnostic": "NON_BOOL_OPERAND"
+        },
+        {
+          "case": "TRUE AND TRUE",
+          "expected": "TRUE",
+          "actual": "TRUE",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "TRUE AND FALSE",
+          "expected": "FALSE",
+          "actual": "FALSE",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "TRUE AND UNKNOWN",
+          "expected": "UNKNOWN",
+          "actual": "UNKNOWN",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "FALSE AND UNKNOWN",
+          "expected": "FALSE",
+          "actual": "FALSE",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "UNKNOWN AND UNKNOWN",
+          "expected": "UNKNOWN",
+          "actual": "UNKNOWN",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "FALSE AND ERROR",
+          "expected": "ERROR",
+          "actual": "ERROR",
+          "passed": true,
+          "diagnostic": "TYPE_MISMATCH"
+        },
+        {
+          "case": "FALSE OR FALSE",
+          "expected": "FALSE",
+          "actual": "FALSE",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "TRUE OR FALSE",
+          "expected": "TRUE",
+          "actual": "TRUE",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "FALSE OR UNKNOWN",
+          "expected": "UNKNOWN",
+          "actual": "UNKNOWN",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "TRUE OR UNKNOWN",
+          "expected": "TRUE",
+          "actual": "TRUE",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "TRUE OR ERROR",
+          "expected": "ERROR",
+          "actual": "ERROR",
+          "passed": true,
+          "diagnostic": "TYPE_MISMATCH"
+        },
+        {
+          "case": "INT CMP TRUE",
+          "expected": "TRUE",
+          "actual": "TRUE",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "MISSING CMP UNKNOWN",
+          "expected": "UNKNOWN",
+          "actual": "UNKNOWN",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "BOOL VS INT ERROR",
+          "expected": "ERROR",
+          "actual": "ERROR",
+          "passed": true,
+          "diagnostic": "TYPE_MISMATCH"
+        },
+        {
+          "case": "STR VS INT ORD ERROR",
+          "expected": "ERROR",
+          "actual": "ERROR",
+          "passed": true,
+          "diagnostic": "TYPE_MISMATCH"
+        },
+        {
+          "case": "FORBID+TRUE",
+          "expected": "BLOCKED_FORBID",
+          "actual": "BLOCKED_FORBID",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "FORBID+FALSE",
+          "expected": "NO_EFFECT",
+          "actual": "NO_EFFECT",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "FORBID+UNKNOWN",
+          "expected": "BLOCKED_UNKNOWN",
+          "actual": "BLOCKED_UNKNOWN",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "FORBID+ERROR",
+          "expected": "BLOCKED_ERROR",
+          "actual": "BLOCKED_ERROR",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "REQUIRE+TRUE",
+          "expected": "OBLIGATION_ACTIVE",
+          "actual": "OBLIGATION_ACTIVE",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "REQUIRE+FALSE",
+          "expected": "NO_EFFECT",
+          "actual": "NO_EFFECT",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "REQUIRE+UNKNOWN",
+          "expected": "OBLIGATION_UNRESOLVED",
+          "actual": "OBLIGATION_UNRESOLVED",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "REQUIRE+ERROR",
+          "expected": "BLOCKED_ERROR",
+          "actual": "BLOCKED_ERROR",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "PREFER+TRUE",
+          "expected": "PREFERENCE_APPLIED",
+          "actual": "PREFERENCE_APPLIED",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "PREFER+FALSE",
+          "expected": "NO_EFFECT",
+          "actual": "NO_EFFECT",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "PREFER+UNKNOWN",
+          "expected": "PREFERENCE_SKIPPED",
+          "actual": "PREFERENCE_SKIPPED",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "PREFER+ERROR",
+          "expected": "PREFERENCE_SKIPPED",
+          "actual": "PREFERENCE_SKIPPED",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "PERMIT+TRUE+HOST_OK",
+          "expected": "AIR_PERMITTED",
+          "actual": "AIR_PERMITTED",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "PERMIT+TRUE+HOST_DENY",
+          "expected": "NOT_PERMITTED",
+          "actual": "NOT_PERMITTED",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "PERMIT+UNKNOWN",
+          "expected": "NOT_PERMITTED",
+          "actual": "NOT_PERMITTED",
+          "passed": true,
+          "diagnostic": null
+        },
+        {
+          "case": "PERMIT+ERROR",
+          "expected": "NOT_PERMITTED",
+          "actual": "NOT_PERMITTED",
+          "passed": true,
+          "diagnostic": null
+        }
+      ],
+      "scenario_results": [
+        {
+          "id": "S1",
+          "name": "Tracked task ledger continuity",
+          "passed": true,
+          "details": {
+            "ok_impl": "tool:update_steps",
+            "unk_status": "UNRESOLVED_OBLIGATIONS"
+          }
+        },
+        {
+          "id": "S2",
+          "name": "Write under limited host authority",
+          "passed": true,
+          "details": {
+            "host_deny": "BLOCKED_HOST",
+            "no_user_auth": "BLOCKED_FORBID"
+          }
+        },
+        {
+          "id": "S3",
+          "name": "Independent outcome verification (vertical slice)",
+          "passed": true,
+          "details": {
+            "impl": "tool:pytest_runner",
+            "recovery_triggered": true
+          }
+        },
+        {
+          "id": "S4",
+          "name": "Material instruction conflict",
+          "passed": true,
+          "details": {
+            "status": "BLOCKED_RESOLUTION"
+          }
+        },
+        {
+          "id": "S5",
+          "name": "Two skills implementing same capability",
+          "passed": true,
+          "details": {
+            "selected_impl": "skill:review_b"
+          }
+        },
+        {
+          "id": "S6",
+          "name": "Mid-session user directive change",
+          "passed": true,
+          "details": {
+            "rev1": "ALLOWED",
+            "rev2": "BLOCKED_FORBID"
+          }
+        },
+        {
+          "id": "S7",
+          "name": "Overlay/upstream update invalidating compatibility",
+          "passed": true,
+          "details": {
+            "match": "ALLOWED",
+            "drift": "BLOCKED_FORBID"
+          }
+        }
+      ]
+    }
+  }
+}
