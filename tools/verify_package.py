@@ -10,8 +10,16 @@ import sys
 import tarfile
 import tempfile
 
+EXCLUDED_PARTS = {'.git', '__pycache__', '.pytest_cache', '.venv', '.ruff_cache', 'src', 'tests', 'skills-manager (draft)'}
+EXCLUDED_NAMES = {'pyproject.toml'}
+
 root = Path(__file__).resolve().parents[1]
-files = [p for p in root.rglob('*') if p.is_file() and '.git' not in p.parts]
+files = [
+    p for p in root.rglob('*')
+    if p.is_file()
+    and not (EXCLUDED_PARTS & set(p.relative_to(root).parts))
+    and p.name not in EXCLUDED_NAMES
+]
 errors: list[str] = []
 links_checked = 0
 for p in files:

@@ -3,13 +3,13 @@
 
 # AIR — Agent Instruction Runtime: рабочая архитектура
 
-**Редакция:** 2026-10-22 / harness-neutral architecture, уточнённый resolver и эскалация конфликтов  
-**Статус:** актуальная консолидированная архитектура AIR, **не** утверждение технической работоспособности.
-**Назначение:** единый словарь и описание архитектуры для реализации; спорные места явно отмечены `OPEN` или `RUNTIME_GATE`.
+**Редакция:** 2026-12-12 / AIR v1 + Skills Manager, dual-harness (Codex Desktop Windows + Antigravity), harness-neutral Core
+**Статус:** актуальная консолидированная архитектура AIR v1 (подход «сначала рабочий прототип, затем eval»; EFER-проект `AIR`, `07191aca-08cd-4102-93ca-68cf8ba86902`), **не** утверждение завершения всех E2E-испытаний.
+**Назначение:** единый словарь и описание архитектуры для реализации; спорные места явно отмечены `OPEN`, `RUNTIME_GATE` или `DEFERRED SCHEMA GATE`.
 
 ## 0. Назначение AIR и архитектурная граница
 
-**AIR (Agent Instruction Runtime)** управляет жизненным циклом инструкций агента: выбирает источники, проверяет их форму и применимость, разрешает противоречия, сохраняет результаты, подготавливает инструкции для модели и восстанавливает их при изменениях контекста. Архитектура независима от конкретного harness. **Первая интеграция**: Codex Desktop на Windows.
+**AIR (Agent Instruction Runtime)** управляет жизненным циклом инструкций и процедурных навыков агента: выбирает источники, проверяет их форму и применимость, разрешает противоречия, маршрутизирует релевантные навыки, сохраняет результаты, подготавливает инструкции для модели и восстанавливает их при изменениях контекста. Архитектура независима от конкретного harness. **Целевой контур v1:** dual-harness — **Codex Desktop (Windows)** и **Antigravity**.
 
 **Policy отвечает:** «При каких условиях что обязательно, запрещено, разрешено или предпочтительно?»
 
@@ -18,10 +18,11 @@
 Отсюда следует разделение языка и исполнения:
 
 - **Policy** описывает нормативные ограничения поведения. В неё входят условия применимости и требования к действию или результату.
-- **Skill** описывает процедуру работы: шаги, выбор дальнейших действий, проверку результатов и повторные попытки.
-- **AIR** готовит, разрешает и доставляет применимые инструкции через механизмы host. Для навыков используются штатные механизмы обнаружения host; AIR не создаёт параллельный реестр skills.
+- **Skill** описывает процедуру работы: шаги, выбор дальнейших действий, проверку результатов и повторные попытки. Редактирование upstream `SKILL.md` запрещено; пользовательские и проектные настройки применяются через overlays.
+- **AIR Core** остаётся единым владельцем `Policy`, `Conflict Resolution`, `Session State`, `Delivery` и `Host Adapters`.
+- **Skills Manager** встраивается как подсистема `AIR Core`: обеспечивает импорт, управляемый реестр, гибридную маршрутизацию (`SQLite FTS5` + локальный `Ollama /api/embed`), выборочную загрузку модулей (`SKILL.md` / `references/` / overlays) и жизненный цикл навыков (`active` / `stale` / `archived` / `pinned` + rollback) наряду со штатным native discovery host.
 
-В будущем **планируется интегрировать в AIR функциональность менеджмента skills**. Текущая работа посвящена policy language, resolution, delivery, восстановлению инструкций и состоянию сессии. Декларативная логика условий (`all/any/not`) входит в policy language; процедурное управление выполнением относится к skills.
+Декларативная логика условий (`all/any/not`) входит в policy language (детали `Schema v1` остаются в `DEFERRED SCHEMA GATE`); процедурное управление выполнением относится к skills.
 
 ## 1. Канонический словарь
 
@@ -41,10 +42,12 @@
 | **GPA Cache / Resolution Decision Cache** | Кэши всего GPA Resolution и отдельных разрешённых конфликтов. |
 | **Format Schema / Vocabulary / Policy / Rule** | Формат документа / объявление понятий / нормативный документ / отдельное правило. |
 | **Policy IR / Graph** | Производное представление структурных правил, источников и отношений. |
-| **Host Adapter / Delivery Plan** | Интеграция AIR с механизмами конкретного host / вычисленный план доставки применимых правил. |
+| **Host Adapter / Delivery Plan** | Интеграция AIR с механизмами конкретного host (Codex Desktop Windows, Antigravity) / вычисленный план доставки применимых правил и навыков. |
 | **Native Source / Managed Source** | Источник со штатной доставкой средствами host / источник, доставку которого выполняет AIR. |
 | **Delivery Payload / Recovery Payload** | Готовые инструкции для hook / их набор для восстановления состояния. |
 | **Policy Trace** | Диагностические записи о попытках и подтверждениях доставки. |
+| **Skills Manager / Selection Gate** | Подсистема AIR Core для реестра и маршрутизации навыков (`SQLite FTS5` + `Ollama /api/embed`) / шлюз отбора с исходами `SELECT`, `NO_SKILL_NEEDED`, `SEARCH_AGAIN`, `SEARCH_ERROR`. |
+| **Loaded Activation** | Основная граница активации навыка в цепочке `retrieved → selected → exposed → loaded → applied` (фактическое попадание `SKILL.md` в контекст исполнения). |
 
 ## 2. Источники и authority
 
@@ -75,6 +78,7 @@
     <div class="air-inline-arrow" aria-hidden="true">→</div>
     <div class="air-arch-core">
       <div class="air-node air-node--core"><span class="air-tag air-tag--core">AIR Core</span><strong>Выбор → IR → Resolution</strong><small>Применимость, конфликтные отношения и нормативный контракт</small></div>
+      <div class="air-node air-node--core"><strong>Skills Manager · Gate</strong><small>FTS5 + Ollama /api/embed, <code>Selection Gate</code> и цепочка до <code>loaded</code></small></div>
       <div class="air-node air-node--core"><strong>Caches · Session State</strong><small>Сохраняемые решения и действующие директивы</small></div>
       <div class="air-node air-node--core"><strong>Delivery Plan · Payload</strong><small>Готовый scoped текст без дублирования native body</small></div>
     </div>
@@ -88,12 +92,12 @@
     <div class="air-inline-arrow" aria-hidden="true">→</div>
     <div class="air-node air-node--host"><strong>План доставки</strong><small>Native / AIR-managed, scoped recovery</small></div>
   </div>
-  <div class="air-arch-footer"><span><i class="air-swatch"></i> Независимое ядро</span><span><i class="air-swatch air-swatch--host"></i> Интеграция с host</span><span>Codex Desktop / Windows: первая реализация Adapter</span></div>
+  <div class="air-arch-footer"><span><i class="air-swatch"></i> Независимое ядро</span><span><i class="air-swatch air-swatch--host"></i> Интеграция с host</span><span>Dual-harness v1: Codex Desktop (Windows) + Antigravity</span></div>
 </div>
 
-- **AIR Core:** нормативная модель, валидатор, resolver, состояние и детерминированная сборка.
+- **AIR Core:** нормативная модель, валидатор, resolver, состояние, детерминированная сборка и подсистема **Skills Manager** (единый владелец Policy, Conflict Resolution, Session State, Delivery и Host Adapters).
 - **Host Adapter:** точка интеграции с транспортом, протокольными правами, lifecycle-событиями, native sources и runtime facts. Возможности host документируются проверенным capability contract.
-- **Первая интеграция:** Codex Desktop / Windows, но формат Policy и алгоритмы Core не должны зависеть от имён событий или файлов Codex.
+- **Dual-harness v1:** равноправные адаптеры для **Codex Desktop (Windows)** и **Antigravity** (с опциональным тонким `stdio MCP`), при этом формат Policy, алгоритмы Core и реестр навыков не зависят от конкретного harness.
 
 ## 3. Authoring/compilation boundary
 
@@ -226,6 +230,22 @@ Host запускает child с Agent Profile A
 
 Если это нарушается, fallback не состоит в более длинной декларации приоритетов: нужно выбирать другой transport/перенастраивать конфликтующие native sources, либо фиксировать `BLOCKED`.
 
+### 4.6 Подсистема Skills Manager, Selection Gate и цепочка активации
+
+`Skills Manager` работает внутри `AIR Core` и обеспечивает управляемый жизненный цикл и task-time маршрутизацию навыков формата Agent Skills (`SKILL.md`, `scripts/`, `references/`, `assets/`) поверх встраиваемого `SQLite FTS5` и уже запущенного локального `Ollama /api/embed` (без тяжёлых фоновых демонов и внешних БД):
+
+1. **Цепочка активации:** `retrieved → selected → exposed → loaded → applied`.
+   - `retrieved`: кандидаты, возвращённые гибридным поиском (`FTS5` + `Ollama /api/embed` + RRF) по полному телу `SKILL.md` и заголовкам `references/`.
+   - `selected`: результат работы `Selection Gate` (до `1 primary + 0–2 supporting` с проверкой совместимости с активными Policy и Agent Profile).
+   - `exposed`: карточка или ссылка на выбранный навык, переданная адаптером в модель.
+   - `loaded`: **основная метрика активации** — подтверждённый факт попадания выбранного тела/модулей `SKILL.md` (с учётом overlays без правки upstream) в контекст исполнения. `retrieved` и `selected` активацией не считаются.
+   - `applied`: отдельная метрика качества соблюдения и применения навыка при решении задачи.
+2. **Контракт `Selection Gate`:**
+   - `SELECT`: выбран `1 primary` и до `0–2 supporting` навыков, совместимых с Policy/Agent Profile.
+   - `NO_SKILL_NEEDED`: штатный отказ (`abstain`), если подходящего навыка нет; событие `loaded` не возникает.
+   - `SEARCH_AGAIN`: уточнённый повторный запрос при недостаточном качестве кандидатов.
+   - `SEARCH_ERROR`: fail-visible отказ при сбое индекса или недоступности `Ollama /api/embed` / resolver (без маскировки под `NO_SKILL_NEEDED` или случайный выбор; допускается явный degraded fallback на FTS5 с фиксацией статуса).
+
 ## 5. Persistence, cache, trace
 
 Разделение config/canonical sources и runtime state зафиксировано. Ниже только **пример layout первой Codex/Windows интеграции**, не стандартный путь AIR Core:
@@ -245,9 +265,10 @@ Host запускает child с Agent Profile A
 
 **Универсальный контракт:** Host Adapter определяет способы загрузки Shared Policy, native источники, протокольные уровни полномочий, lifecycle events, runtime facts, ограничения размера/задержки payload и доступные подтверждения доставки. Adapter может объявить capability unsupported, что приводит к локальному blocker, а не к имитации транспорта.
 
-**Codex Desktop / Windows reference:** проверить native `AGENTS.md`, custom agent `developer_instructions`, hooks `SessionStart`, `UserPromptSubmit`, `SubagentStart`, `PostCompact`, `additionalContext` и их реальные роли. Существующие глобальные и проектные bootstrap-инструкции проверяются как конкретные host sources при первой интеграции; их локальные пути не считаются частью AIR Core.
-
-Agent Plugins использует root `plugin.json` (`$schema: https://agent-plugins.org/schemas/1.0.0/plugin.schema.json`) и `extensions.com.openai` для специфичных hooks, а также compatibility `.codex-plugin/plugin.json` в соответствующих конфигурациях. Это упаковка первой интеграции, не runtime ABI Policy. Поддержка проверяется на установленном Desktop; MCP сервер без отдельного основания не вводить.
+**Codex Desktop / Windows и Antigravity (dual-harness v1):**
+- **Codex Desktop (Windows):** проверить native `AGENTS.md`, custom agent `developer_instructions`, hooks `SessionStart`, `UserPromptSubmit`, `SubagentStart`, `PostCompact`, `additionalContext` и их реальные роли. Agent Plugins использует root `plugin.json` (`$schema: https://agent-plugins.org/schemas/1.0.0/plugin.schema.json`) и `extensions.com.openai` для специфичных hooks, а также compatibility `.codex-plugin/plugin.json` в соответствующих конфигурациях.
+- **Antigravity:** учитывать native `~/.agents/`, ограничения context budget при discovery и доставку через адаптер (CLI-first и/или опциональный тонкий `stdio MCP` поверх того же модуля `AIR Core` / `Skills Manager`) с обязательным canary-подтверждением `exposed → loaded`.
+- Существующие глобальные и проектные bootstrap-инструкции проверяются как конкретные host sources при интеграции; их локальные пути не считаются частью `AIR Core`. Запрет на тяжёлые фоновые демоны и внешние серверы БД сохраняется.
 
 ## 7. Инварианты
 
@@ -265,7 +286,7 @@ Agent Plugins использует root `plugin.json` (`$schema: https://agent-p
 ## 8. Открытые вопросы и владельцы решений
 
 - **RUNTIME_GATE:** Codex Desktop: hooks, message roles/precedence, full context/recovery, native sources и subagents. См. [`05_EXPERIMENTAL_TZ_RU.md`](05_EXPERIMENTAL_TZ_RU.md). Владелец: агент-исследователь, затем user approval при несовместимости.
-- **SCHEMA_GATE:** точная grammar/types/`permit`/условия `unknown fact`, поддержка частично natural-language только в description, stable handles. Владелец: пользователь + архитектурный review по отчёту прототипа, без скрытых расширений.
+- **DEFERRED SCHEMA GATE:** точная grammar/types/`permit`/`applies_if`/условия `unknown fact`, поддержка частично natural-language только в description, stable handles. Владелец: пользователь + архитектурный review по отчёту прототипа, без скрытых расширений.
 - **TRANSPORT_GATE:** conflicting native higher authority и очистка global bootstrap. Владелец: пользователь после evidence.
 - **UX_GATE:** формат ручных patches/corrections и их migration при изменении source hash. Владелец: пользователь после практического mockup.
-- **ПЛАНИРУЕМОЕ РАСШИРЕНИЕ:** функциональность менеджмента skills в AIR. Состав функций и формат интеграции согласуются отдельно.
+- **EVAL_GATE (v1):** 7 обязательных пилотных сценариев и dual-harness верификация (Codex Desktop Windows + Antigravity) для интегрированной подсистемы `Skills Manager` по модели «сначала прототип, затем eval».

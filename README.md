@@ -3,15 +3,15 @@
 
 # AIR · Agent Instruction Runtime
 
-**Артефакты архитектуры и исследований · редакция 22 октября 2026 · Codex Desktop / Windows как первая host integration**
+**Артефакты архитектуры, ADR и прототипа v1 · редакция 2026-12-12 · Dual-harness: Codex Desktop (Windows) + Antigravity**
 
-AIR находится на стадии проектирования. Архитектура AIR Core описана независимо от конкретного harness. Текущая задача для агента: **проверить host contracts и закрыть/локализовать архитектурные неизвестные**. ТЗ реализации остаётся черновиком до последующего согласования. Код AIR и проверенные Windows Desktop E2E ещё не созданы.
+AIR v1 реализуется по модели **«сначала рабочий прототип, затем eval»** (`INT-01`, трекинг в EFER-проекте `AIR`, `project_id: 07191aca-08cd-4102-93ca-68cf8ba86902`). `AIR Core` остаётся единым владельцем `Policy`, `Conflict Resolution`, `Session State`, `Delivery` и `Host Adapters` независимо от harness, а подсистема **Skills Manager** обеспечивает импорт, реестр, гибридную маршрутизацию (`SQLite FTS5` + локальный `Ollama /api/embed` + опциональный тонкий `stdio MCP`) и цепочку активации до `loaded`. `DEFERRED SCHEMA GATE` для `Schema v1` остаётся открытым до отдельного решения пользователя.
 
 <div class="air-kpi-row" aria-label="Текущее состояние документации">
-  <div class="air-kpi"><strong>CURRENT</strong>Эксперименты R1–R9</div>
-  <div class="air-kpi"><strong>DRAFT</strong>ТЗ реализации</div>
-  <div class="air-kpi"><strong>OPEN</strong>Schema v1</div>
-  <div class="air-kpi"><strong>SEPARATE</strong>Delivery / Compliance</div>
+  <div class="air-kpi"><strong>ACTIVE v1</strong>Прототип + Skills Manager</div>
+  <div class="air-kpi"><strong>EFER AIR</strong>07191aca-08cd-4102-93ca-68cf8ba86902</div>
+  <div class="air-kpi"><strong>DEFERRED</strong>Schema v1 Gate</div>
+  <div class="air-kpi"><strong>DUAL-HARNESS</strong>Codex + Antigravity</div>
 </div>
 
 ## Начало работы
@@ -51,8 +51,9 @@ AIR находится на стадии проектирования. Архи�
 
 ## Консенсус и замороженные решения
 
-- Policy задаёт нормативные ограничения; Skill задаёт процедуру и последовательность работы.
-- Архитектура harness-agnostic; первая проверяемая интеграция Codex Desktop Windows.
+- Policy задаёт нормативные ограничения; Skill задаёт процедуру и последовательность работы (без правки upstream `SKILL.md`, через overlays).
+- Архитектура harness-agnostic; целевой контур v1 — dual-harness: **Codex Desktop (Windows)** и **Antigravity**.
+- `AIR Core` единолично владеет `Policy`, `Conflict Resolution`, `Session State`, `Delivery` и `Host Adapters`; `Skills Manager` встроен как подсистема (`SQLite FTS5` + `Ollama /api/embed` + опциональный тонкий `stdio MCP`, без тяжёлых демонов и внешних БД).
 - Отдельный дешёвый Semantic Resolver вызывается на неразрешимых структурно отношениях при отсутствии валидного cached decision. Невалидность или недоступность вызывает локальную блокировку.
 - `instruction-conflict-resolution` использует **один Shared Policy contract, передаваемый Host Adapter**. В репозитории skill адаптирован, **Shared Policy не менялся**; требуется R8 runtime proof.
 - Семантика Schema v1 (`parameters`, `permit`, `applies_if`, unknown facts, literals, `require operation`) **DEFERRED**.

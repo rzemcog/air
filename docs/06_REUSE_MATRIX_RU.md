@@ -3,7 +3,7 @@
 
 # AIR — матрица reuse по компонентам
 
-**Обновлено:** 2026-10-19. **Назначение:** сравнение готовых компонентов с требованиями [архитектуры AIR](01_ARCHITECTURE_RU.md) и [экспериментального ТЗ](05_EXPERIMENTAL_TZ_RU.md). Исторические отметки о проверках остаются оценками и требуют перепроверки исходников перед использованием.
+**Обновлено:** 2026-12-12. **Назначение:** сравнение готовых компонентов с требованиями [архитектуры AIR](01_ARCHITECTURE_RU.md), [экспериментального ТЗ](05_EXPERIMENTAL_TZ_RU.md) и подсистемы `Skills Manager` v1 (`INT-01`). Исторические отметки о проверках остаются оценками и требуют перепроверки исходников перед использованием.
 
 ### Статусы
 
@@ -41,7 +41,22 @@
 
 ## Что точно не найдено как готовый целый компонент
 
-Проверенные источники **не дают** полного продукта с нашими: `User > Agent > Project > Global`, content-addressed semantic conflict cache + editable corrections, per-session user-directive extraction, portable structured policy language, native/AIR non-dup and verified Desktop compaction. Поэтому reuse — **компонентный**, а не «установить готовый AIR».
+Проверенные источники **не дают** полного продукта с нашими: `User > Agent > Project > Global`, content-addressed semantic conflict cache + editable corrections, per-session user-directive extraction, portable structured policy language, native/AIR non-dup и verified Desktop compaction. Поэтому reuse — **компонентный**, а не «установить готовый AIR».
+
+## 5. Верифицированные вердикты reuse для Skills Manager v1 (2026-12-12)
+
+Проверено для целевого контура v1: **dual-harness** (Codex Desktop Windows + Antigravity), встроенный **SQLite FTS5**, уже запущенный локальный **Ollama (`/api/embed`, `bge-m3:latest`)** при требовании **0 МБ дополнительной VRAM** и запрете на тяжёлые фоновые демоны/внешние серверы БД (см. `ADR-014`).
+
+| Кандидат | Лицензия / стек | Главный вывод для AIR + Skills Manager v1 | Вердикт |
+|---|---|---|---|
+| [Agent Skills Spec](https://agentskills.io/specification) | Открытая спецификация | Канонический контракт переносимости между Codex и Antigravity: `SKILL.md` + `scripts/` + `references/` + `assets/` и 3-уровневый progressive disclosure. | `REUSE_FULL` |
+| [NVIDIA/skillspector](https://github.com/NVIDIA/skillspector) | Apache-2.0 | Security gate для импорта/аудита навыков (`2.12.0`); учтены Windows-ограничения (`--output` через редирект stdout, лимит `--recursive` 32 скилла, `rc=1` как найденный риск). | `REUSE_FULL` |
+| [Hermes Curator](https://hermesagent.com/docs/user-guide/features/curator) | MIT (`NousResearch/hermes-agent`) | Переиспользовать state machine (`active → stale → archived → pinned`), запрет hard-delete, `--dry-run`, снапшоты и `rollback/restore`. Не тащить фонового демона и LLM-автослияние. | `REUSE_PATTERNS` |
+| [OpenViking](https://github.com/volcengine/OpenViking) | GNU AGPL-3.0, Python + Rust/MSVC | Overkill для 141–1000+ скиллов: серверная ВФС `viking://`, HTTP-сервер, AGPL-3.0 копилефт и тяжёлая сборка на Windows. | `SKIP` |
+| [tobi/qmd](https://github.com/tobi/qmd) | MIT, Node `>=22` / `node-llama-cpp` | Конфликт по VRAM (`node-llama-cpp`/GGUF), нативная сборка на Windows и отсутствие доменных контрактов `SKILL.md` / `Selection Gate`. | `SKIP` |
+| [ba0f3/qmd-go](https://github.com/ba0f3/qmd-go) | MIT, Go 1.23+ + CGO FTS5 + Ollama | Нет `SKILL.md`/`references/`-логики, `NO_SKILL_NEEDED`/`SEARCH_ERROR` контракта, revision-pinned read и авто-re-embed при смене модели. | `SKIP` |
+| [StacklokLabs/skills-mcp](https://github.com/StacklokLabs/skills-mcp) | Proprietary | Закрытая проприетарная лицензия и отсутствие встроенного гибридного поиска (FTS5 + embeddings). | `SKIP` |
+| Тонкий Python 3.11 адаптер (`Skills Manager` core) | Python 3.11 stdlib `sqlite3` (FTS5) + HTTP POST `Ollama /api/embed` + опциональный тонкий `stdio MCP` | Нативная работа на Windows без новых бинарников и 0 доп. VRAM; полный контроль цепочки `retrieved → selected → exposed → loaded → applied`, `Selection Gate`, `revision/sha256` и RRF. | `BUILD_THIN` |
 
 ## Что не было исследовано полноценно
 
