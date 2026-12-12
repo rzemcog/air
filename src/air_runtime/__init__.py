@@ -1,6 +1,13 @@
 """AIR Core runtime models, parser, and SQLite-backed Skills Registry."""
 
-from .core import AIRCore, BlockedResolutionError, DirSyncSummary, RuntimeTurnResult, StaleResolutionError
+from .core import (
+    AIRCore,
+    BlockedResolutionError,
+    DeliveryPlan,
+    DirSyncSummary,
+    RuntimeTurnResult,
+    StaleResolutionError,
+)
 from .embeddings import (
     EmbedResult,
     EmbeddingUnavailableError,
@@ -19,6 +26,7 @@ from .enrichment import (
     VerificationStatus,
     enrich_skill_deterministic,
 )
+from .hermes_bridge import HermesProposalBridge, HermesSkillProposal
 from .indexer import ModuleCandidate, SearchCandidate, SearchResult, SkillIndex, SyncReport
 from .loader import LoadResult, LoadedSkill, SelectiveLoader
 from .mcp_server import AIRMcpServer
@@ -74,7 +82,14 @@ from .relations import (
     TransformationOp,
 )
 from .selection_gate import SelectionDecision, SelectionGate
-from .session import RecoveryPlan, SessionIdentityError, SessionState, SessionStateStore, TraceLogger
+from .session import (
+    RecoveryPlan,
+    SessionIdentityError,
+    SessionState,
+    SessionStateStore,
+    TraceLogger,
+    extract_session_directives,
+)
 from .trust import TrustAssessment, TrustPolicyEngine, TrustProfileKind
 
 __version__ = "0.1.0"
@@ -89,6 +104,7 @@ __all__ = [
     "AuthorityViolationError",
     "BlockedOperation",
     "BlockedResolutionError",
+    "DeliveryPlan",
     "DerivedArtifactRecord",
     "DerivedLineageStore",
     "DirSyncSummary",
@@ -99,6 +115,8 @@ __all__ = [
     "FactContext",
     "FactSchema",
     "FactType",
+    "HermesProposalBridge",
+    "HermesSkillProposal",
     "JsonLogic4Evaluator",
     "LifecycleEvent",
     "LoadResult",
@@ -160,6 +178,7 @@ __all__ = [
     "cosine_similarity",
     "enrich_skill_deterministic",
     "extract_markdown_sections",
+    "extract_session_directives",
     "normalize_vector",
     "pack_vector",
     "parse_skill_dir",

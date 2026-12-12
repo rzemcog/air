@@ -19,6 +19,95 @@ from .models import Scope, TraceStage, utc_now_iso
 
 _SAFE_SESSION_RE = re.compile(r"[^A-Za-z0-9_.-]+")
 
+_DIRECTIVE_PATTERNS: tuple[tuple[re.Pattern[str], str, str, str, bool], ...] = (
+    (
+        re.compile(
+            r"\b(?:do\s+not|don't|never|no\s+git)\s+push\b"
+            r"|(?<![A-Za-zА-Яа-яЁё0-9_])(?:не\s+пушь(?:те)?|не\s+пушить|без\s+push)(?![A-Za-zА-Яа-яЁё0-9_])",
+            re.IGNORECASE,
+        ),
+        "forbid_push",
+        "git_push",
+        "forbid",
+        False,
+    ),
+    (
+        re.compile(
+            r"\b(?:do\s+not|don't|never)\s+commit\b"
+            r"|(?<![A-Za-zА-Яа-яЁё0-9_])(?:не\s+коммить(?:те)?|без\s+коммитов)(?![A-Za-zА-Яа-яЁё0-9_])",
+            re.IGNORECASE,
+        ),
+        "forbid_commit",
+        "git_commit",
+        "forbid",
+        False,
+    ),
+    (
+        re.compile(
+            r"\bread[-\s]?only\b"
+            r"|(?<![A-Za-zА-Яа-яЁё0-9_])(?:только\s+(?:для\s+)?чтения|только\s+чтение|режим\s+чтения)(?![A-Za-zА-Яа-яЁё0-9_])",
+            re.IGNORECASE,
+        ),
+        "read_only",
+        "write",
+        "forbid",
+        False,
+    ),
+    (
+        re.compile(
+            r"\b(?:do\s+not|don't|never)\s+(?:modify|edit|touch|change)\s+([^\n,;!?]+?)(?=\s*(?:[,;!?]|\.(?:\s|$)|\n|$))"
+            r"|(?<![A-Za-zА-Яа-яЁё0-9_])(?:без\s+изменений\s+в|не\s+(?:изменяй|меняй|трогай)(?:те)?)\s+([^\n,;!?]+?)(?=\s*(?:[,;!?]|\.(?:\s|$)|\n|$))",
+            re.IGNORECASE,
+        ),
+        "forbid_modify",
+        "modify",
+        "forbid",
+        True,
+    ),
+)
+
+
+def extract_session_directives(prompt: str) -> list[dict[str, Any]]:
+    """Deterministically extract explicit user constraints from a prompt as candidate directives."""
+    if not isinstance(prompt, str) or not prompt.strip():
+        return []
+
+    directives: list[dict[str, Any]] = []
+    seen_hashes: set[str] = set()
+
+    for pattern, constraint_type, operation, modality, has_target in _DIRECTIVE_PATTERNS:
+        for match in pattern.finditer(prompt):
+            raw_text = match.group(0).strip()
+            target: str | None = None
+            if has_target:
+                for grp in match.groups():
+                    if grp and grp.strip():
+                        target = grp.strip().strip("\"'`")
+                        break
+
+            canonical_key = f"{modality}|{constraint_type}|{operation}|{target or ''}".lower()
+            directive_hash = hashlib.sha256(canonical_key.encode("utf-8")).hexdigest()
+            if directive_hash in seen_hashes:
+                continue
+            seen_hashes.add(directive_hash)
+
+            entry: dict[str, Any] = {
+                "directive_id": f"dir_{directive_hash[:12]}",
+                "directive_hash": directive_hash,
+                "source": "user_prompt",
+                "scope": "session",
+                "modality": modality,
+                "constraint_type": constraint_type,
+                "operation": operation,
+                "text": raw_text,
+                "inheritable": True,
+            }
+            if target is not None:
+                entry["target"] = target
+            directives.append(entry)
+
+    return directives
+
 
 class SessionIdentityError(ValueError):
     """Raised when a sessionful mutating operation lacks an explicit non-default session_id."""
@@ -350,6 +439,35 @@ class SessionStateStore:
         with self._session_lock(session_id):
             state = self.load(session_id)
             state.directives = [dict(d) for d in directives]
+            return self.save(state)
+
+    def record_prompt_directives(
+        self,
+        session_id: str,
+        prompt: str,
+    ) -> SessionState:
+        """Extract explicit constraints from a user prompt and merge them into session directives."""
+        session_id = validate_session_id(session_id)
+        extracted = extract_session_directives(prompt)
+        if not extracted:
+            return self.load(session_id)
+        with self._session_lock(session_id):
+            state = self.load(session_id)
+            existing_hashes = {
+                str(d.get("directive_hash"))
+                for d in state.directives
+                if isinstance(d, dict) and d.get("directive_hash")
+            }
+            merged = list(state.directives)
+            changed = False
+            for item in extracted:
+                if item["directive_hash"] not in existing_hashes:
+                    merged.append(item)
+                    existing_hashes.add(item["directive_hash"])
+                    changed = True
+            if not changed:
+                return state
+            state.directives = merged
             return self.save(state)
 
     def record_native_source(

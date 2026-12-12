@@ -1078,6 +1078,100 @@ class PolicyEvaluationResult:
     diagnostics: list[str] = field(default_factory=list)
     selected_implementations: dict[str, str] = field(default_factory=dict)
 
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize evaluation result into a JSON-compatible dictionary with truth_trace."""
+        blocked_out: dict[str, list[dict[str, Any]]] = {}
+        truth_trace: list[dict[str, Any]] = []
+        for op, blocks in self.blocked_operations.items():
+            items: list[dict[str, Any]] = []
+            for b in blocks:
+                diag_dict = (
+                    {
+                        "code": b.diagnostic.code,
+                        "message": b.diagnostic.message,
+                        "location": b.diagnostic.location,
+                        "missing_facts": list(b.diagnostic.missing_facts),
+                    }
+                    if b.diagnostic is not None
+                    else None
+                )
+                entry = {
+                    "rule_id": b.rule_id,
+                    "operation": b.operation,
+                    "truth_value": b.truth_value.value,
+                    "reason": b.reason,
+                    "diagnostic": diag_dict,
+                }
+                items.append(entry)
+                truth_trace.append(
+                    {
+                        "rule_id": b.rule_id,
+                        "modality": "forbid",
+                        "operation": b.operation,
+                        "truth_value": b.truth_value.value,
+                        "reason": b.reason,
+                    }
+                )
+            blocked_out[op] = items
+
+        obligations_out: list[dict[str, Any]] = []
+        for o in self.obligations:
+            obligations_out.append(
+                {
+                    "rule_id": o.rule_id,
+                    "operation": o.operation,
+                    "capability": o.capability,
+                    "status": o.status,
+                    "candidate_implementations": list(o.candidate_implementations),
+                    "evidence_id": o.evidence_id,
+                    "reason": o.reason,
+                }
+            )
+            truth_trace.append(
+                {
+                    "rule_id": o.rule_id,
+                    "modality": "require",
+                    "operation": o.operation,
+                    "capability": o.capability,
+                    "status": o.status,
+                    "reason": o.reason,
+                }
+            )
+
+        preferences_out: list[dict[str, Any]] = []
+        for p in self.preferences:
+            preferences_out.append(
+                {
+                    "rule_id": p.rule_id,
+                    "operation": p.operation,
+                    "capability": p.capability,
+                    "target_candidate": p.target_candidate,
+                    "scope": p.scope,
+                    "reason": p.reason,
+                }
+            )
+            truth_trace.append(
+                {
+                    "rule_id": p.rule_id,
+                    "modality": "prefer",
+                    "operation": p.operation,
+                    "capability": p.capability,
+                    "target_candidate": p.target_candidate,
+                    "reason": p.reason,
+                }
+            )
+
+        return {
+            "allowed": self.allowed,
+            "host_authorized": self.host_authorized,
+            "blocked_operations": blocked_out,
+            "obligations": obligations_out,
+            "preferences": preferences_out,
+            "selected_implementations": dict(self.selected_implementations),
+            "diagnostics": list(self.diagnostics),
+            "truth_trace": truth_trace,
+        }
+
 
 class PolicyEngine:
     """Schema v1 deterministic policy compiler and 4-valued runtime evaluator."""

@@ -14,7 +14,8 @@ from typing import Any, Mapping, Sequence
 
 from .adapters.base import NativeAuthorityConflictError, NativeAuthorityGuard, NativeGuardResult
 from .embeddings import OllamaEmbedClient
-from .indexer import SearchResult, SkillIndex, SyncReport
+from .enrichment import enrich_skill_deterministic
+from .indexer import SearchResult, SkillIndex, SyncReport, _extract_domain_tags
 from .loader import LoadedSkill, LoadResult, SelectiveLoader
 from .models import (
     AgentProfile,
@@ -26,8 +27,15 @@ from .models import (
     SkillPackage,
     SkillState,
     TraceStage,
+    utc_now_iso,
 )
 from .parser import compute_dir_hash, parse_yaml_frontmatter
+from .policy_engine import (
+    PolicyEngine,
+    PolicyEvaluationResult,
+    SchemaV1PolicyRule,
+    Vocabulary,
+)
 from .registry import SecurityGateError, SkillNotFoundError, SkillsRegistry
 from .selection_gate import SelectionDecision, SelectionGate
 from .session import (
@@ -124,6 +132,89 @@ class DirSyncSummary:
         }
 
 
+def _compute_delivery_fingerprint(
+    *,
+    session_id: str,
+    generation: int,
+    selected_skill_hashes: Mapping[str, str],
+    applied_overlay_ids: Sequence[str],
+    policy_evaluation_summary: Mapping[str, Any],
+) -> str:
+    """Compute a deterministic SHA-256 fingerprint for a DeliveryPlan."""
+    payload = {
+        "session_id": str(session_id),
+        "generation": int(generation),
+        "selected_skill_hashes": {
+            str(k): str(selected_skill_hashes[k]) for k in sorted(selected_skill_hashes)
+        },
+        "applied_overlay_ids": sorted({str(oid) for oid in applied_overlay_ids if str(oid)}),
+        "policy_evaluation_summary": dict(policy_evaluation_summary),
+    }
+    canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class DeliveryPlan:
+    """Verifiable, deterministic delivery manifest for a runtime turn."""
+
+    plan_id: str
+    delivery_fingerprint: str
+    session_id: str
+    generation: int
+    selected_skill_hashes: dict[str, str] = field(default_factory=dict)
+    applied_overlay_ids: list[str] = field(default_factory=list)
+    policy_evaluation_summary: dict[str, Any] = field(default_factory=dict)
+    created_at: str = field(default_factory=utc_now_iso)
+
+    @classmethod
+    def build(
+        cls,
+        *,
+        session_id: str,
+        generation: int,
+        selected_skill_hashes: Mapping[str, str],
+        applied_overlay_ids: Sequence[str],
+        policy_evaluation_summary: Mapping[str, Any],
+        created_at: str | None = None,
+    ) -> DeliveryPlan:
+        """Construct a DeliveryPlan with deterministic plan_id and SHA-256 fingerprint."""
+        norm_hashes = {
+            str(k): str(selected_skill_hashes[k]) for k in sorted(selected_skill_hashes)
+        }
+        norm_overlays = sorted({str(oid) for oid in applied_overlay_ids if str(oid)})
+        norm_summary = dict(policy_evaluation_summary)
+        fp = _compute_delivery_fingerprint(
+            session_id=session_id,
+            generation=generation,
+            selected_skill_hashes=norm_hashes,
+            applied_overlay_ids=norm_overlays,
+            policy_evaluation_summary=norm_summary,
+        )
+        return cls(
+            plan_id=f"dp_{fp[:16]}",
+            delivery_fingerprint=fp,
+            session_id=str(session_id),
+            generation=int(generation),
+            selected_skill_hashes=norm_hashes,
+            applied_overlay_ids=norm_overlays,
+            policy_evaluation_summary=norm_summary,
+            created_at=created_at or utc_now_iso(),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "plan_id": self.plan_id,
+            "delivery_fingerprint": self.delivery_fingerprint,
+            "session_id": self.session_id,
+            "generation": self.generation,
+            "selected_skill_hashes": dict(self.selected_skill_hashes),
+            "applied_overlay_ids": list(self.applied_overlay_ids),
+            "policy_evaluation_summary": dict(self.policy_evaluation_summary),
+            "created_at": self.created_at,
+        }
+
+
 @dataclass(frozen=True)
 class RuntimeTurnResult:
     """Complete result of an AIRCore.route_and_load() turn."""
@@ -141,6 +232,7 @@ class RuntimeTurnResult:
     search_status: str = "ok"
     index_revision: int = 0
     dry_run: bool = False
+    delivery_plan: DeliveryPlan | None = None
 
     def to_dict(self, include_bodies: bool = True) -> dict[str, Any]:
         skills_payload: list[dict[str, Any]] = []
@@ -217,6 +309,9 @@ class RuntimeTurnResult:
             "suppressed_duplicates": list(self.decision.suppressed_duplicates),
             "escalation_skill": self.decision.escalation_skill,
             "escalation_reason": self.decision.escalation_reason,
+            "delivery_plan": (
+                self.delivery_plan.to_dict() if self.delivery_plan is not None else None
+            ),
         }
 
 
@@ -239,6 +334,8 @@ class AIRCore:
         native_sources: Mapping[str, str] | Sequence[str] = (),
         trust_profile: TrustProfileKind | str = TrustProfileKind.TRUSTED_LOCAL,
         embed_modules: bool | None = None,
+        vocabulary: Vocabulary | None = None,
+        policy_engine: PolicyEngine | None = None,
     ) -> None:
         self.workspace_dir = Path(workspace_dir).resolve()
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
@@ -312,6 +409,177 @@ class AIRCore:
         self.session_store = SessionStateStore(self.workspace_dir / "sessions")
         self.trace_logger = TraceLogger(self.workspace_dir / "trace.jsonl")
         self.policies: list[PolicyRule] = list(policies)
+        self.policy_engine: PolicyEngine = policy_engine or PolicyEngine(vocabulary=vocabulary)
+
+    def load_schema_v1_policies(
+        self,
+        policies_dir: Path | str | None = None,
+    ) -> list[SchemaV1PolicyRule]:
+        """Load and compile Schema v1 JSON policy rules from `<workspace_dir>/policies/*.json`."""
+        target_dir = (
+            Path(policies_dir).resolve()
+            if policies_dir is not None
+            else (self.workspace_dir / "policies")
+        )
+        if not target_dir.exists() or not target_dir.is_dir():
+            return []
+
+        rules: list[SchemaV1PolicyRule] = []
+        for path in sorted(target_dir.glob("*.json"), key=lambda p: p.name):
+            raw_data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw_data, list):
+                raw_items = raw_data
+            elif isinstance(raw_data, dict) and isinstance(raw_data.get("rules"), list):
+                raw_items = raw_data["rules"]
+            elif isinstance(raw_data, dict):
+                raw_items = [raw_data]
+            else:
+                raise ValueError(f"Invalid policy JSON structure in {path}")
+
+            for item in raw_items:
+                if not isinstance(item, dict):
+                    raise ValueError(f"Policy rule entry in {path} must be a JSON object")
+                rule = SchemaV1PolicyRule(
+                    rule_id=str(item["rule_id"]),
+                    scope=item["scope"],
+                    scope_target=item.get("scope_target"),
+                    modality=item["modality"],
+                    operation=str(item["operation"]),
+                    capability=item.get("capability"),
+                    applies_if_ir=dict(item.get("applies_if_ir") or {}),
+                    applies_if_cel=item.get("applies_if_cel"),
+                    source_revision=str(item.get("source_revision") or "rev-1"),
+                    reason=str(item.get("reason") or ""),
+                    host_authority_required=bool(item.get("host_authority_required", False)),
+                    target_candidate=item.get("target_candidate"),
+                )
+                rules.append(self.policy_engine.compile_rule(rule))
+        return rules
+
+    def build_capability_registry(
+        self,
+        extra_capabilities: Mapping[str, Sequence[str]] | None = None,
+    ) -> dict[str, list[str]]:
+        """Build capability -> [impl_id, ...] from active skills and optional direct tools."""
+        registry_map: dict[str, list[str]] = {}
+
+        def _add_cap(cap_key: str, impl_id: str) -> None:
+            cleaned = cap_key.strip()
+            if not cleaned or not impl_id:
+                return
+            variants = [cleaned]
+            low = cleaned.lower()
+            if low not in variants:
+                variants.append(low)
+            snake = re.sub(r"[\s-]+", "_", low)
+            if snake not in variants:
+                variants.append(snake)
+            for key in variants:
+                bucket = registry_map.setdefault(key, [])
+                if impl_id not in bucket:
+                    bucket.append(impl_id)
+
+        active_skills = sorted(
+            (
+                sk
+                for sk in self.registry.list_skills(include_archived=False)
+                if sk.state == SkillState.ACTIVE
+            ),
+            key=lambda s: s.skill_id,
+        )
+        for pkg in active_skills:
+            if bool(pkg.provenance.get("overlay_disabled", False)):
+                continue
+            for tag in _extract_domain_tags(pkg):
+                _add_cap(tag, pkg.skill_id)
+            enriched = enrich_skill_deterministic(pkg)
+            for hint in enriched.tool_hints:
+                _add_cap(hint, pkg.skill_id)
+            for alias in enriched.heading_aliases:
+                _add_cap(alias, pkg.skill_id)
+
+        if extra_capabilities:
+            for cap, impls in extra_capabilities.items():
+                cap_str = str(cap).strip()
+                if not cap_str:
+                    continue
+                bucket = registry_map.setdefault(cap_str, [])
+                for impl_id in impls:
+                    impl_str = str(impl_id).strip()
+                    if impl_str and impl_str not in bucket:
+                        bucket.append(impl_str)
+
+        return registry_map
+
+    def evaluate_policies(
+        self,
+        facts: Mapping[str, Any],
+        *,
+        rules: Sequence[SchemaV1PolicyRule] | None = None,
+        extra_capabilities: Mapping[str, Sequence[str]] | None = None,
+        host_authorized: bool = True,
+        evidence_ids: Mapping[str, str] | None = None,
+    ) -> PolicyEvaluationResult:
+        """Evaluate Schema v1 policies against typed facts and active capability registry."""
+        active_rules = list(rules) if rules is not None else self.load_schema_v1_policies()
+        cap_registry = self.build_capability_registry(extra_capabilities=extra_capabilities)
+        return self.policy_engine.evaluate(
+            active_rules,
+            facts,
+            capability_registry=cap_registry,
+            host_authorized=host_authorized,
+            evidence_ids=evidence_ids,
+        )
+
+    def verify_delivery_plan(
+        self,
+        plan: DeliveryPlan,
+        *,
+        project_id: str | None = None,
+        profile_id: str | None = None,
+        scope_chain: Sequence[Scope | str] = (Scope.GLOBAL, Scope.PROJECT, Scope.AGENT),
+    ) -> tuple[bool, str]:
+        """Verify a DeliveryPlan's SHA-256 fingerprint and active registry hashes + overlays."""
+        expected_fp = _compute_delivery_fingerprint(
+            session_id=plan.session_id,
+            generation=plan.generation,
+            selected_skill_hashes=plan.selected_skill_hashes,
+            applied_overlay_ids=plan.applied_overlay_ids,
+            policy_evaluation_summary=plan.policy_evaluation_summary,
+        )
+        if plan.delivery_fingerprint != expected_fp:
+            return False, "delivery_fingerprint_mismatch"
+
+        current_overlays: list[str] = []
+        for skill_id, expected_hash in plan.selected_skill_hashes.items():
+            try:
+                pkg = self.registry.get_effective_skill(
+                    skill_id,
+                    scope_chain=scope_chain,
+                    active_only=True,
+                    project_id=project_id,
+                    profile_id=profile_id,
+                )
+            except SkillNotFoundError:
+                return False, f"skill_not_active_or_missing:{skill_id}"
+
+            if bool(pkg.provenance.get("overlay_disabled", False)):
+                return False, f"skill_disabled_by_overlay:{skill_id}"
+            if pkg.content_hash != expected_hash:
+                return (
+                    False,
+                    f"skill_hash_mismatch:{skill_id}:expected={expected_hash}:actual={pkg.content_hash}",
+                )
+            for oid in pkg.provenance.get("applied_overlays", []):
+                if oid not in current_overlays:
+                    current_overlays.append(str(oid))
+
+        if sorted(set(current_overlays)) != sorted(set(plan.applied_overlay_ids)):
+            return (
+                False,
+                f"overlay_mismatch:expected={sorted(set(plan.applied_overlay_ids))}:actual={sorted(set(current_overlays))}",
+            )
+        return True, "ok"
 
     def sync(
         self,
@@ -896,6 +1164,37 @@ class AIRCore:
         else:
             generation = state.generation
 
+        selected_skill_hashes: dict[str, str] = {}
+        applied_overlay_ids: list[str] = []
+        eff_profile_id = profile.profile_id if profile is not None else None
+        for sk in loaded_skills:
+            selected_skill_hashes[sk.skill_id] = sk.content_hash
+            try:
+                eff_pkg = self.registry.get_effective_skill(
+                    sk.skill_id,
+                    active_only=True,
+                    profile_id=eff_profile_id,
+                )
+                for oid in eff_pkg.provenance.get("applied_overlays", []):
+                    if str(oid) not in applied_overlay_ids:
+                        applied_overlay_ids.append(str(oid))
+            except SkillNotFoundError:
+                pass
+
+        schema_v1_rules = self.load_schema_v1_policies()
+        policy_evaluation_summary = {
+            "outcome": decision.outcome.value,
+            "policy_blocks_count": len(decision.policy_blocks),
+            "schema_v1_rules_count": len(schema_v1_rules),
+        }
+        delivery_plan = DeliveryPlan.build(
+            session_id=effective_session_id,
+            generation=generation,
+            selected_skill_hashes=selected_skill_hashes,
+            applied_overlay_ids=applied_overlay_ids,
+            policy_evaluation_summary=policy_evaluation_summary,
+        )
+
         return RuntimeTurnResult(
             session_id=effective_session_id,
             generation=generation,
@@ -910,6 +1209,7 @@ class AIRCore:
             search_status=search_result.status,
             index_revision=search_result.index_revision,
             dry_run=dry_run,
+            delivery_plan=delivery_plan,
         )
 
     def load_skill(

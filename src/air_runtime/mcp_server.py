@@ -122,6 +122,31 @@ _TOOLS_SCHEMA: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "air_evaluate_policy",
+        "description": (
+            "Evaluate Schema v1 policies against typed facts and active capability registry."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "facts": {
+                    "type": "object",
+                    "description": "Typed fact key-value mapping for policy predicate evaluation",
+                },
+                "host_authorized": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "Whether the host authorizes the requested operation",
+                },
+                "extra_capabilities": {
+                    "type": "object",
+                    "description": "Optional mapping of capability -> list of direct tool/implementation IDs",
+                },
+            },
+            "required": ["facts"],
+        },
+    },
 ]
 
 
@@ -224,6 +249,8 @@ class AIRMcpServer:
                 payload = self._tool_session_status(args)
             elif name == "air_sync_skills":
                 payload = self._tool_sync_skills(args)
+            elif name == "air_evaluate_policy":
+                payload = self._tool_evaluate_policy(args)
             else:
                 return {
                     "content": [{"type": "text", "text": json.dumps({"error": f"Unknown tool: {name}"})}],
@@ -462,6 +489,26 @@ class AIRMcpServer:
         )
         payload["source_skills_dirs"] = [str(p) for p in self.core.source_skills_dirs]
         return payload
+
+    def _tool_evaluate_policy(self, args: dict[str, Any]) -> dict[str, Any]:
+        facts = args.get("facts")
+        if not isinstance(facts, dict):
+            raise ValueError("facts must be a JSON object")
+        host_authorized = bool(args.get("host_authorized", True))
+        raw_extra = args.get("extra_capabilities")
+        if raw_extra is not None and not isinstance(raw_extra, dict):
+            raise ValueError("extra_capabilities must be a JSON object")
+        extra_capabilities = (
+            {str(k): [str(x) for x in v] for k, v in raw_extra.items() if isinstance(v, list)}
+            if raw_extra is not None
+            else None
+        )
+        result = self.core.evaluate_policies(
+            facts,
+            extra_capabilities=extra_capabilities,
+            host_authorized=host_authorized,
+        )
+        return result.to_dict()
 
     def serve_stdio(
         self,

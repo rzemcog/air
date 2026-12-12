@@ -181,6 +181,10 @@ def build_parser() -> argparse.ArgumentParser:
     trace_p.add_argument("--stage", choices=[s.value for s in TraceStage], default=None)
     trace_p.add_argument("--limit", type=int, default=50)
 
+    eval_p = sub.add_parser("eval-policy", parents=[common], help="Evaluate Schema v1 policies against facts JSON")
+    eval_p.add_argument("--facts-json", required=True, help="JSON object of typed facts")
+    eval_p.add_argument("--host-denied", action="store_true", help="Set host_authorized=False")
+
     sub.add_parser("mcp-serve", parents=[common], help="Run stdio JSON-RPC 2.0 MCP server")
 
     return parser
@@ -375,6 +379,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             limit=args.limit,
         )
         _print_output(events, as_json=as_json)
+        return 0
+
+    if args.command == "eval-policy":
+        facts = json.loads(args.facts_json)
+        if not isinstance(facts, dict):
+            raise ValueError("--facts-json must decode to a JSON object")
+        result = core.evaluate_policies(
+            facts,
+            host_authorized=not bool(args.host_denied),
+        )
+        _print_output(result.to_dict(), as_json=as_json)
         return 0
 
     if args.command == "mcp-serve":
