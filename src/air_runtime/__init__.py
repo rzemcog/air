@@ -1,6 +1,6 @@
 """AIR Core runtime models, parser, and SQLite-backed Skills Registry."""
 
-from .core import AIRCore, DirSyncSummary, RuntimeTurnResult
+from .core import AIRCore, BlockedResolutionError, DirSyncSummary, RuntimeTurnResult, StaleResolutionError
 from .embeddings import (
     EmbedResult,
     EmbeddingUnavailableError,
@@ -46,6 +46,7 @@ __all__ = [
     "AIRCore",
     "AIRMcpServer",
     "AgentProfile",
+    "BlockedResolutionError",
     "DirSyncSummary",
     "EmbedResult",
     "EmbeddingUnavailableError",
@@ -78,6 +79,7 @@ __all__ = [
     "SkillParseError",
     "SkillState",
     "SkillsRegistry",
+    "StaleResolutionError",
     "SyncReport",
     "TraceEvent",
     "TraceLogger",

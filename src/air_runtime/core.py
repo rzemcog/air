@@ -7,11 +7,12 @@ import hashlib
 import json
 import re
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from .adapters.base import NativeAuthorityConflictError, NativeAuthorityGuard
+from .adapters.base import NativeAuthorityConflictError, NativeAuthorityGuard, NativeGuardResult
 from .embeddings import OllamaEmbedClient
 from .indexer import SearchResult, SkillIndex, SyncReport
 from .loader import LoadedSkill, LoadResult, SelectiveLoader
@@ -20,7 +21,9 @@ from .models import (
     PolicyModality,
     PolicyRule,
     PolicySourceType,
+    Scope,
     SelectionOutcome,
+    SkillPackage,
     SkillState,
     TraceStage,
 )
@@ -31,6 +34,25 @@ from .session import RecoveryPlan, SessionState, SessionStateStore, TraceLogger
 
 
 _SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+
+
+class StaleResolutionError(ValueError):
+    """Raised when a skill's effective version or content_hash changed between search and load."""
+
+
+class BlockedResolutionError(PermissionError):
+    """Raised when direct load_skill() is blocked by policy, dependency, or conflict invariants."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        escalation_skill: str = "instruction-conflict-resolution",
+        policy_blocks: list[dict[str, Any]] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.escalation_skill = escalation_skill
+        self.policy_blocks = list(policy_blocks or [])
 
 
 def _sha256_text(text: str) -> str:
@@ -455,6 +477,12 @@ class AIRCore:
 
                 if existing_pkg is not None:
                     if existing_pkg.content_hash == content_hash:
+                        if existing_pkg.source_uri != str(skill_dir) and not dry_run:
+                            self.registry.update_source_uri(
+                                sid,
+                                existing_pkg.version,
+                                str(skill_dir),
+                            )
                         unchanged += 1
                     elif existing_pkg.state == SkillState.ACTIVE:
                         if self.registry.is_rolled_back_hash(sid, content_hash):
@@ -788,13 +816,26 @@ class AIRCore:
         allow_inactive: bool = False,
         policies: Sequence[PolicyRule] | None = None,
         native_sources: Mapping[str, str] | Sequence[str] | None = None,
+        expected_content_hash: str | None = None,
+        project_id: str | None = None,
+        profile: AgentProfile | None = None,
+        scope_chain: Sequence[Scope | str] = (Scope.GLOBAL, Scope.PROJECT, Scope.AGENT),
     ) -> tuple[LoadResult, SessionState, list[str]]:
-        """Perform a revision-pinned selective load with eligibility, policy, and authority checks."""
+        """Perform a revision-pinned selective load with full SelectionGate parity and TOCTOU guard."""
+        profile_id = profile.profile_id if profile is not None else None
         pkg = self.registry.get_effective_skill(
             skill_id,
+            scope_chain=scope_chain,
             version=version,
             active_only=not allow_inactive,
+            project_id=project_id,
+            profile_id=profile_id,
         )
+        if expected_content_hash is not None and pkg.content_hash != expected_content_hash:
+            raise StaleResolutionError(
+                f"Stale resolution for {skill_id}: expected content_hash={expected_content_hash}, "
+                f"got {pkg.content_hash}"
+            )
         if not allow_inactive:
             if pkg.state != SkillState.ACTIVE:
                 raise PermissionError(
@@ -803,25 +844,236 @@ class AIRCore:
             if bool(pkg.provenance.get("overlay_disabled", False)):
                 raise PermissionError(f"Skill {skill_id} is disabled by overlay")
 
-        active_policies = self.policies if policies is None else list(policies)
-        for rule in active_policies:
-            mod = rule.modality.value if isinstance(rule.modality, PolicyModality) else str(rule.modality).lower()
-            if mod != PolicyModality.FORBID.value:
-                continue
+        raw_policies = self.policies if policies is None else list(policies)
+        if profile is not None:
+            allowed_scopes = {
+                s.value if isinstance(s, Scope) else str(s).lower()
+                for s in profile.allowed_scopes
+            }
+            active_policies = [
+                r
+                for r in raw_policies
+                if (r.scope.value if isinstance(r.scope, Scope) else str(r.scope).lower()) in allowed_scopes
+            ]
+        else:
+            active_policies = raw_policies
+
+        def _matches_rule(rule: PolicyRule, target: SkillPackage) -> bool:
             pat = rule.target_pattern.strip().lower()
-            if pat and (
-                fnmatch.fnmatchcase(pkg.skill_id.lower(), pat)
-                or fnmatch.fnmatchcase(pkg.name.lower(), pat)
-            ):
+            if not pat:
+                return False
+            return fnmatch.fnmatchcase(target.skill_id.lower(), pat) or fnmatch.fnmatchcase(
+                target.name.lower(), pat
+            )
+
+        def _check_pkg_policies(target: SkillPackage) -> None:
+            forbid_rules: list[PolicyRule] = []
+            require_rules: list[PolicyRule] = []
+            for rule in active_policies:
+                if not _matches_rule(rule, target):
+                    continue
+                mod = rule.modality.value if isinstance(rule.modality, PolicyModality) else str(rule.modality).lower()
+                if mod == PolicyModality.FORBID.value:
+                    forbid_rules.append(rule)
+                elif mod == PolicyModality.REQUIRE.value:
+                    require_rules.append(rule)
+            if forbid_rules and require_rules:
+                is_native = any(
+                    (
+                        r.source_type.value
+                        if isinstance(r.source_type, PolicySourceType)
+                        else str(r.source_type).lower()
+                    )
+                    == PolicySourceType.NATIVE.value
+                    for r in (forbid_rules + require_rules)
+                )
+                reason = (
+                    f"Conflicting policy rules for {target.skill_id}: "
+                    f"require({require_rules[0].rule_id}) vs forbid({forbid_rules[0].rule_id})"
+                )
+                if is_native:
+                    raise NativeAuthorityConflictError(
+                        NativeGuardResult(
+                            allowed=False,
+                            outcome=SelectionOutcome.BLOCKED_NATIVE_CONFLICT,
+                            conflicts=[reason],
+                            details=reason,
+                        )
+                    )
+                raise BlockedResolutionError(
+                    reason,
+                    policy_blocks=[
+                        {
+                            "skill_id": target.skill_id,
+                            "rule_id": forbid_rules[0].rule_id,
+                            "modality": "conflict",
+                            "reason": reason,
+                        }
+                    ],
+                )
+            if forbid_rules:
+                rule = forbid_rules[0]
                 raise PermissionError(
-                    f"Skill {pkg.skill_id} is forbidden by policy {rule.rule_id}: {rule.reason}"
+                    f"Skill {target.skill_id} is forbidden by policy {rule.rule_id}: {rule.reason}"
                 )
 
+        _check_pkg_policies(pkg)
+        state = self.session_store.load(session_id)
+
+        def _check_conflicts(cand: SkillPackage, selected_list: Sequence[SkillPackage]) -> None:
+            for other in selected_list:
+                if cand.skill_id == other.skill_id:
+                    continue
+                if other.skill_id in cand.conflicts_with or cand.skill_id in other.conflicts_with:
+                    raise BlockedResolutionError(
+                        f"Skill {cand.skill_id!r} conflicts with {other.skill_id!r}"
+                    )
+            for loaded_item in state.loaded_skills:
+                loaded_id = str(loaded_item.get("skill_id") or "")
+                if not loaded_id or loaded_id == cand.skill_id:
+                    continue
+                if loaded_id in cand.conflicts_with:
+                    raise BlockedResolutionError(
+                        f"Skill {cand.skill_id!r} conflicts with already-loaded skill {loaded_id!r}"
+                    )
+                try:
+                    loaded_pkg = self.registry.get_effective_skill(
+                        loaded_id,
+                        scope_chain=scope_chain,
+                        active_only=False,
+                        project_id=project_id,
+                        profile_id=profile_id,
+                    )
+                    if cand.skill_id in loaded_pkg.conflicts_with:
+                        raise BlockedResolutionError(
+                            f"Skill {cand.skill_id!r} conflicts with already-loaded skill {loaded_id!r}"
+                        )
+                except SkillNotFoundError:
+                    pass
+
+        _check_conflicts(pkg, ())
+
+        selected_pkgs: list[SkillPackage] = [pkg]
+        selected_ids: set[str] = {pkg.skill_id}
+        expanded_deps: set[str] = set()
+
+        def _resolve_deps(seeds: Sequence[SkillPackage]) -> None:
+            queue: deque[SkillPackage] = deque(seeds)
+            while queue:
+                parent = queue.popleft()
+                if parent.skill_id in expanded_deps:
+                    continue
+                expanded_deps.add(parent.skill_id)
+                for raw_dep_id in parent.dependencies:
+                    dep_id = str(raw_dep_id).strip()
+                    if not dep_id:
+                        continue
+                    if dep_id in selected_ids:
+                        if dep_id not in expanded_deps:
+                            existing_dep = next(
+                                (sp for sp in selected_pkgs if sp.skill_id == dep_id), None
+                            )
+                            if existing_dep is not None:
+                                queue.append(existing_dep)
+                        continue
+                    try:
+                        dp = self.registry.get_effective_skill(
+                            dep_id,
+                            scope_chain=scope_chain,
+                            active_only=not allow_inactive,
+                            project_id=project_id,
+                            profile_id=profile_id,
+                        )
+                    except SkillNotFoundError as exc:
+                        raise BlockedResolutionError(
+                            f"Mandatory dependency {dep_id!r} of {parent.skill_id!r} is unavailable (missing)"
+                        ) from exc
+                    if not allow_inactive and (
+                        dp.state != SkillState.ACTIVE
+                        or bool(dp.provenance.get("overlay_disabled", False))
+                    ):
+                        cause = (
+                            "overlay_disabled"
+                            if bool(dp.provenance.get("overlay_disabled", False))
+                            else f"inactive_state:{dp.state.value}"
+                        )
+                        raise BlockedResolutionError(
+                            f"Mandatory dependency {dep_id!r} of {parent.skill_id!r} is unavailable ({cause})"
+                        )
+                    try:
+                        _check_pkg_policies(dp)
+                    except PermissionError as exc:
+                        if isinstance(exc, (NativeAuthorityConflictError, BlockedResolutionError)):
+                            raise
+                        raise BlockedResolutionError(
+                            f"Mandatory dependency {dep_id!r} of {parent.skill_id!r} is forbidden: {exc}"
+                        ) from exc
+                    _check_conflicts(dp, selected_pkgs)
+                    selected_pkgs.append(dp)
+                    selected_ids.add(dp.skill_id)
+                    queue.append(dp)
+
+        _resolve_deps([pkg])
+
+        # Enforce active REQUIRE policy rules
+        for rule in active_policies:
+            mod = rule.modality.value if isinstance(rule.modality, PolicyModality) else str(rule.modality).lower()
+            if mod != PolicyModality.REQUIRE.value:
+                continue
+            if any(_matches_rule(rule, sp) for sp in selected_pkgs):
+                continue
+            req_pkg: SkillPackage | None = None
+            for cand in self.registry.list_skills(include_archived=False):
+                if not _matches_rule(rule, cand):
+                    continue
+                try:
+                    eff_req = self.registry.get_effective_skill(
+                        cand.skill_id,
+                        scope_chain=scope_chain,
+                        active_only=not allow_inactive,
+                        project_id=project_id,
+                        profile_id=profile_id,
+                    )
+                except SkillNotFoundError:
+                    continue
+                if not allow_inactive and (
+                    eff_req.state != SkillState.ACTIVE
+                    or bool(eff_req.provenance.get("overlay_disabled", False))
+                ):
+                    continue
+                req_pkg = eff_req
+                break
+            if req_pkg is None:
+                raise BlockedResolutionError(
+                    f"Required skill for policy {rule.rule_id} ({rule.target_pattern}) "
+                    "is unavailable or inactive",
+                    policy_blocks=[
+                        {
+                            "skill_id": rule.target_pattern,
+                            "rule_id": rule.rule_id,
+                            "modality": PolicyModality.REQUIRE.value,
+                            "reason": rule.reason,
+                        }
+                    ],
+                )
+            _check_pkg_policies(req_pkg)
+            _check_conflicts(req_pkg, selected_pkgs)
+            selected_pkgs.append(req_pkg)
+            selected_ids.add(req_pkg.skill_id)
+            _resolve_deps([req_pkg])
+
+        selections = [
+            (sp.skill_id, version if sp.skill_id == pkg.skill_id else sp.version)
+            for sp in selected_pkgs
+        ]
         load_result = self.loader.load(
-            selections=[(skill_id, version)],
+            selections=selections,
             query=query,
             max_ref_modules=max_ref_modules,
+            scope_chain=scope_chain,
             active_only=not allow_inactive,
+            project_id=project_id,
+            profile_id=profile_id,
         )
 
         native_rules = [
@@ -842,7 +1094,6 @@ class AIRCore:
                 candidate_payload=candidate_payload,
                 native_sources=effective_native_sources,
             )
-        state = self.session_store.load(session_id)
         trace_ids: list[str] = []
         if not dry_run:
             state = self.session_store.record_loaded_skills(

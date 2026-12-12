@@ -61,6 +61,18 @@ _TOOLS_SCHEMA: list[dict[str, Any]] = [
                 },
                 "session_id": {"type": "string", "default": "default"},
                 "max_ref_modules": {"type": "integer", "default": 2, "minimum": 0, "maximum": 20},
+                "expected_content_hash": {
+                    "type": "string",
+                    "description": "Optional expected content_hash from air_search_skills to guard against TOCTOU drift",
+                },
+                "project_id": {
+                    "type": "string",
+                    "description": "Optional project identifier for project-scoped overlays",
+                },
+                "profile_id": {
+                    "type": "string",
+                    "description": "Optional agent profile identifier for agent-scoped overlays",
+                },
             },
             "required": ["skill_id"],
         },
@@ -217,11 +229,18 @@ class AIRMcpServer:
                 "isError": False,
             }
         except Exception as exc:
+            err_payload: dict[str, Any] = {
+                "error": str(exc),
+                "error_type": type(exc).__name__,
+            }
+            escalation_skill = getattr(exc, "escalation_skill", None)
+            if escalation_skill:
+                err_payload["escalation_skill"] = escalation_skill
             return {
                 "content": [
                     {
                         "type": "text",
-                        "text": json.dumps({"error": str(exc), "error_type": type(exc).__name__}, ensure_ascii=False),
+                        "text": json.dumps(err_payload, ensure_ascii=False),
                     }
                 ],
                 "isError": True,
@@ -335,6 +354,19 @@ class AIRMcpServer:
         query = str(args.get("query") or "")
         session_id = str(args.get("session_id") or "default")
         max_ref_modules = int(args.get("max_ref_modules") if args.get("max_ref_modules") is not None else 2)
+        expected_content_hash = (
+            str(args["expected_content_hash"]) if args.get("expected_content_hash") else None
+        )
+        project_id = str(args["project_id"]) if args.get("project_id") else None
+        profile_id = str(args["profile_id"]) if args.get("profile_id") else None
+        profile = (
+            AgentProfile(profile_id=profile_id, name=profile_id)
+            if profile_id is not None
+            else None
+        )
+
+        if self.core.source_skills_dirs:
+            self.core.sync_from_source_dir(trust_new=False, force=False)
 
         try:
             load_res, state, trace_ids = self.core.load_skill(
@@ -343,6 +375,9 @@ class AIRMcpServer:
                 query=query,
                 session_id=session_id,
                 max_ref_modules=max_ref_modules,
+                expected_content_hash=expected_content_hash,
+                project_id=project_id,
+                profile=profile,
             )
         except SkillNotFoundError as exc:
             raise ValueError(str(exc)) from exc

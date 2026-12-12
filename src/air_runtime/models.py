@@ -139,6 +139,7 @@ class SkillOverlay:
     overlay_id: str
     skill_id: str
     scope: Scope | str
+    scope_target: str | None = None
     extra_aliases: list[str] = field(default_factory=list)
     extra_exclusions: list[str] = field(default_factory=list)
     extra_instructions: str = ""

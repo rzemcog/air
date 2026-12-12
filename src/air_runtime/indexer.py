@@ -19,7 +19,7 @@ from .embeddings import (
     pack_vector,
     unpack_vector,
 )
-from .models import AgentProfile, SkillPackage, SkillState, utc_now_iso
+from .models import AgentProfile, Scope, SkillPackage, SkillState, utc_now_iso
 from .registry import SkillsRegistry
 
 _RRF_K = 60
@@ -269,7 +269,13 @@ class SkillIndex:
         active_packages: dict[str, tuple[SkillPackage, str, str, list[str]]] = {}
 
         for pkg in all_packages:
-            effective = registry.get_effective_skill(pkg.skill_id, active_only=False)
+            effective = registry.get_effective_skill(
+                pkg.skill_id,
+                scope_chain=(Scope.GLOBAL, Scope.PROJECT, Scope.AGENT),
+                active_only=False,
+                project_id=None,
+                profile_id=None,
+            )
             overlay_disabled = bool(effective.provenance.get("overlay_disabled", False))
             if effective.state not in (SkillState.ACTIVE, SkillState.STALE) or overlay_disabled:
                 continue

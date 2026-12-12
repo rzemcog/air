@@ -86,6 +86,8 @@ class SelectiveLoader:
         scope_chain: Sequence[Scope | str] = (Scope.GLOBAL, Scope.PROJECT, Scope.AGENT),
         active_only: bool = True,
         min_module_similarity: float = 0.45,
+        project_id: str | None = None,
+        profile_id: str | None = None,
     ) -> LoadResult:
         """Load selected skills pinned by version, selecting only relevant references/ modules."""
         query_tokens = _tokenize(query)
@@ -108,6 +110,8 @@ class SelectiveLoader:
                 scope_chain=scope_chain,
                 version=version,
                 active_only=active_only,
+                project_id=project_id,
+                profile_id=profile_id,
             )
             if active_only and pkg.state != SkillState.ACTIVE:
                 raise ValueError(f"Skill {skill_id} is not ACTIVE (state={pkg.state.value})")

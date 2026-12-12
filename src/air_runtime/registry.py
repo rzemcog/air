@@ -152,6 +152,7 @@ class SkillsRegistry:
                     overlay_id TEXT PRIMARY KEY,
                     skill_id TEXT NOT NULL,
                     scope TEXT NOT NULL,
+                    scope_target TEXT,
                     extra_aliases_json TEXT NOT NULL DEFAULT '[]',
                     extra_exclusions_json TEXT NOT NULL DEFAULT '[]',
                     extra_instructions TEXT NOT NULL DEFAULT '',
@@ -197,6 +198,11 @@ class SkillsRegistry:
                 );
                 """
             )
+            overlay_cols = {
+                r["name"] for r in conn.execute("PRAGMA table_info(overlays)").fetchall()
+            }
+            if "scope_target" not in overlay_cols:
+                conn.execute("ALTER TABLE overlays ADD COLUMN scope_target TEXT")
 
     def _row_to_skill_package(self, row: sqlite3.Row) -> SkillPackage:
         raw_modules = json.loads(row["modules_json"])
@@ -942,13 +948,18 @@ class SkillsRegistry:
         extra_instructions: str = "",
         disabled: bool = False,
         overlay_id: str | None = None,
+        scope_target: str | None = None,
     ) -> SkillOverlay:
         """Attach a non-destructive overlay to a skill without modifying immutable files."""
         scope_val = Scope(scope).value if isinstance(scope, Scope) else Scope(str(scope)).value
+        norm_target = str(scope_target).strip() if scope_target is not None else None
+        if norm_target == "":
+            norm_target = None
         overlay = SkillOverlay(
             overlay_id=overlay_id or uuid.uuid4().hex,
             skill_id=skill_id,
             scope=scope_val,
+            scope_target=norm_target,
             extra_aliases=list(extra_aliases or []),
             extra_exclusions=list(extra_exclusions or []),
             extra_instructions=extra_instructions,
@@ -965,14 +976,15 @@ class SkillsRegistry:
             conn.execute(
                 """
                 INSERT INTO overlays (
-                    overlay_id, skill_id, scope, extra_aliases_json,
+                    overlay_id, skill_id, scope, scope_target, extra_aliases_json,
                     extra_exclusions_json, extra_instructions, disabled, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     overlay.overlay_id,
                     overlay.skill_id,
                     scope_val,
+                    norm_target,
                     json.dumps(overlay.extra_aliases, ensure_ascii=False),
                     json.dumps(overlay.extra_exclusions, ensure_ascii=False),
                     overlay.extra_instructions,
@@ -1000,6 +1012,7 @@ class SkillsRegistry:
                 overlay_id=r["overlay_id"],
                 skill_id=r["skill_id"],
                 scope=Scope(r["scope"]),
+                scope_target=r["scope_target"] if "scope_target" in r.keys() else None,
                 extra_aliases=json.loads(r["extra_aliases_json"]),
                 extra_exclusions=json.loads(r["extra_exclusions_json"]),
                 extra_instructions=r["extra_instructions"],
@@ -1015,6 +1028,8 @@ class SkillsRegistry:
         scope_chain: Sequence[Scope | str] = (Scope.GLOBAL, Scope.PROJECT, Scope.AGENT),
         version: str | None = None,
         active_only: bool = True,
+        project_id: str | None = None,
+        profile_id: str | None = None,
     ) -> SkillPackage:
         """Return a SkillPackage with matching overlays applied non-destructively at read time."""
         pkg = self.get_skill(skill_id, version=version, active_only=active_only)
@@ -1025,8 +1040,15 @@ class SkillsRegistry:
         by_scope: dict[str, list[SkillOverlay]] = {s: [] for s in normalized_chain}
         for ov in overlays:
             ov_scope = ov.scope.value if isinstance(ov.scope, Scope) else str(ov.scope)
-            if ov_scope in by_scope:
-                by_scope[ov_scope].append(ov)
+            if ov_scope not in by_scope:
+                continue
+            if ov_scope == Scope.PROJECT.value and ov.scope_target is not None:
+                if project_id != ov.scope_target:
+                    continue
+            elif ov_scope == Scope.AGENT.value and ov.scope_target is not None:
+                if profile_id != ov.scope_target:
+                    continue
+            by_scope[ov_scope].append(ov)
 
         merged_aliases = list(pkg.aliases_ru_en)
         merged_exclusions = list(pkg.exclusions)
@@ -1079,6 +1101,24 @@ class SkillsRegistry:
             pinned=pkg.pinned,
             provenance=provenance,
         )
+
+    def update_source_uri(
+        self,
+        skill_id: str,
+        version: str,
+        new_source_uri: str,
+    ) -> bool:
+        """Update source_uri in place for an existing skill version (e.g. cross-root move)."""
+        with self._connect() as conn:
+            cursor = conn.execute(
+                """
+                UPDATE skill_versions
+                SET source_uri = ?
+                WHERE skill_id = ? AND version = ?
+                """,
+                (new_source_uri, skill_id, version),
+            )
+            return cursor.rowcount > 0
 
     def get_skill(
         self,
