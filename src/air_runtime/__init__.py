@@ -1,5 +1,6 @@
 """AIR Core runtime models, parser, and SQLite-backed Skills Registry."""
 
+from .core import AIRCore, RuntimeTurnResult
 from .embeddings import (
     EmbedResult,
     EmbeddingUnavailableError,
@@ -11,6 +12,7 @@ from .embeddings import (
 )
 from .indexer import SearchCandidate, SearchResult, SkillIndex, SyncReport
 from .loader import LoadResult, LoadedSkill, SelectiveLoader
+from .mcp_server import AIRMcpServer
 from .models import (
     AgentProfile,
     LifecycleEvent,
@@ -35,11 +37,14 @@ from .registry import (
     SkillsRegistry,
 )
 from .selection_gate import SelectionDecision, SelectionGate
+from .session import RecoveryPlan, SessionState, SessionStateStore, TraceLogger
 
 __version__ = "0.1.0"
 
 __all__ = [
     "__version__",
+    "AIRCore",
+    "AIRMcpServer",
     "AgentProfile",
     "EmbedResult",
     "EmbeddingUnavailableError",
@@ -51,6 +56,8 @@ __all__ = [
     "PolicyModality",
     "PolicyRule",
     "PolicySourceType",
+    "RecoveryPlan",
+    "RuntimeTurnResult",
     "Scope",
     "SearchCandidate",
     "SearchResult",
@@ -60,6 +67,8 @@ __all__ = [
     "SelectionGate",
     "SelectionOutcome",
     "SelectiveLoader",
+    "SessionState",
+    "SessionStateStore",
     "SkillIndex",
     "SkillModule",
     "SkillNotFoundError",
@@ -70,6 +79,7 @@ __all__ = [
     "SkillsRegistry",
     "SyncReport",
     "TraceEvent",
+    "TraceLogger",
     "TraceStage",
     "cosine_similarity",
     "normalize_vector",

@@ -1,0 +1,539 @@
+"""AIRCore orchestrator: unified entrypoint for sync, routing, loading, session recovery, and tracing."""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Sequence
+
+from .embeddings import OllamaEmbedClient
+from .indexer import SearchResult, SkillIndex, SyncReport
+from .loader import LoadedSkill, LoadResult, SelectiveLoader
+from .models import (
+    AgentProfile,
+    PolicyRule,
+    SelectionOutcome,
+    SkillState,
+    TraceStage,
+)
+from .registry import SkillNotFoundError, SkillsRegistry
+from .selection_gate import SelectionDecision, SelectionGate
+from .session import RecoveryPlan, SessionState, SessionStateStore, TraceLogger
+
+
+def _sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class RuntimeTurnResult:
+    """Complete result of an AIRCore.route_and_load() turn."""
+
+    session_id: str
+    generation: int
+    query: str
+    outcome: SelectionOutcome
+    decision: SelectionDecision
+    load_result: LoadResult | None
+    loaded_skills: list[LoadedSkill] = field(default_factory=list)
+    char_savings: dict[str, Any] = field(default_factory=dict)
+    trace_ids: list[str] = field(default_factory=list)
+    degraded_mode: bool = False
+    search_status: str = "ok"
+    index_revision: int = 0
+    dry_run: bool = False
+
+    def to_dict(self, include_bodies: bool = True) -> dict[str, Any]:
+        skills_payload: list[dict[str, Any]] = []
+        for sk in self.loaded_skills:
+            item: dict[str, Any] = {
+                "skill_id": sk.skill_id,
+                "version": sk.version,
+                "content_hash": sk.content_hash,
+                "name": sk.name,
+                "description": sk.description,
+                "loaded_modules": [
+                    {
+                        "relative_path": m.relative_path,
+                        "heading": m.heading,
+                        "byte_size": m.byte_size,
+                        "content_hash": m.content_hash,
+                        **({"text": m.text} if include_bodies else {}),
+                    }
+                    for m in sk.loaded_modules
+                ],
+                "skipped_modules_count": sk.skipped_modules_count,
+                "loaded_chars": sk.loaded_chars,
+                "full_skill_chars": sk.full_skill_chars,
+                "saved_chars": sk.saved_chars,
+                "reduction_pct": round(sk.reduction_pct, 2),
+                "loaded_sha256": sk.loaded_sha256,
+            }
+            if include_bodies:
+                item["body"] = sk.body
+            skills_payload.append(item)
+
+        return {
+            "session_id": self.session_id,
+            "generation": self.generation,
+            "outcome": self.outcome.value,
+            "primary": (
+                {
+                    "skill_id": self.decision.primary.skill_id,
+                    "version": self.decision.primary.version,
+                    "score": round(self.decision.primary.score, 6),
+                }
+                if self.decision.primary is not None
+                else None
+            ),
+            "supporting": [
+                {
+                    "skill_id": s.skill_id,
+                    "version": s.version,
+                    "score": round(s.score, 6),
+                }
+                for s in self.decision.supporting
+            ],
+            "loaded_skills": skills_payload,
+            "char_savings": dict(self.char_savings),
+            "trace_ids": list(self.trace_ids),
+            "degraded_mode": self.degraded_mode,
+            "search_status": self.search_status,
+            "index_revision": self.index_revision,
+            "dry_run": self.dry_run,
+            "policy_blocks": list(self.decision.policy_blocks),
+            "suppressed_duplicates": list(self.decision.suppressed_duplicates),
+            "escalation_skill": self.decision.escalation_skill,
+            "escalation_reason": self.decision.escalation_reason,
+        }
+
+
+class AIRCore:
+    """Cohesive AIR Runtime orchestrator owning registry, index, gate, loader, session, and trace."""
+
+    def __init__(
+        self,
+        workspace_dir: Path | str,
+        ollama_url: str = "http://127.0.0.1:11434",
+        ollama_model: str = "bge-m3:latest",
+        use_embeddings: bool = True,
+        policies: Sequence[PolicyRule] = (),
+        abstain_threshold: float | None = None,
+    ) -> None:
+        self.workspace_dir = Path(workspace_dir).resolve()
+        self.workspace_dir.mkdir(parents=True, exist_ok=True)
+        self.ollama_url = ollama_url
+        self.ollama_model = ollama_model
+        self.use_embeddings = bool(use_embeddings)
+
+        self.embed_client = OllamaEmbedClient(base_url=ollama_url, model=ollama_model)
+        self.registry = SkillsRegistry(self.workspace_dir)
+        self.index = SkillIndex(self.workspace_dir / "index.sqlite", embed_client=self.embed_client)
+        self.gate = (
+            SelectionGate(abstain_threshold=abstain_threshold)
+            if abstain_threshold is not None
+            else SelectionGate()
+        )
+        self.loader = SelectiveLoader(self.registry)
+        self.session_store = SessionStateStore(self.workspace_dir / "sessions")
+        self.trace_logger = TraceLogger(self.workspace_dir / "trace.jsonl")
+        self.policies: list[PolicyRule] = list(policies)
+
+    def sync(self, use_embeddings: bool | None = None) -> SyncReport:
+        """Incrementally synchronize the search index from SkillsRegistry."""
+        embed_flag = self.use_embeddings if use_embeddings is None else bool(use_embeddings)
+        return self.index.sync_from_registry(self.registry, use_embeddings=embed_flag)
+
+    def search(
+        self,
+        query: str,
+        top_k: int = 10,
+        profile: AgentProfile | None = None,
+        policies: Sequence[PolicyRule] | None = None,
+        allow_fts_fallback: bool = True,
+        use_embeddings: bool | None = None,
+        sync_if_needed: bool = True,
+    ) -> tuple[SearchResult, SelectionDecision]:
+        """Sync index if needed, search full-body index, and evaluate SelectionGate."""
+        embed_flag = self.use_embeddings if use_embeddings is None else bool(use_embeddings)
+        if sync_if_needed:
+            self.index.sync_from_registry(self.registry, use_embeddings=embed_flag)
+        search_result = self.index.search(
+            query=query,
+            top_k=top_k,
+            profile=profile,
+            use_embeddings=embed_flag,
+            allow_fts_fallback=allow_fts_fallback,
+        )
+        active_policies = self.policies if policies is None else list(policies)
+        decision = self.gate.select(
+            search_result=search_result,
+            policies=active_policies,
+            profile=profile,
+            registry=self.registry,
+        )
+        return search_result, decision
+
+    def route_and_load(
+        self,
+        query: str,
+        session_id: str = "default",
+        profile: AgentProfile | None = None,
+        policies: Sequence[PolicyRule] | None = None,
+        allow_fts_fallback: bool = True,
+        max_ref_modules: int = 2,
+        dry_run: bool = False,
+        top_k: int = 10,
+    ) -> RuntimeTurnResult:
+        """Execute full AIR turn: sync -> search -> select -> load -> persist session -> trace."""
+        search_result, decision = self.search(
+            query=query,
+            top_k=top_k,
+            profile=profile,
+            policies=policies,
+            allow_fts_fallback=allow_fts_fallback,
+            sync_if_needed=True,
+        )
+
+        load_result: LoadResult | None = None
+        loaded_skills: list[LoadedSkill] = []
+        if decision.outcome == SelectionOutcome.SELECT and decision.selected:
+            load_result = self.loader.load(
+                selections=decision.selected,
+                query=query,
+                max_ref_modules=max_ref_modules,
+            )
+            loaded_skills = list(load_result.skills)
+
+        if load_result is not None:
+            char_savings = {
+                "loaded_chars": load_result.total_loaded_chars,
+                "full_chars": load_result.total_full_chars,
+                "saved_chars": load_result.saved_chars,
+                "reduction_pct": round(load_result.reduction_pct, 2),
+                "estimated_tokens_saved": load_result.saved_chars // 4,
+            }
+        else:
+            char_savings = {
+                "loaded_chars": 0,
+                "full_chars": 0,
+                "saved_chars": 0,
+                "reduction_pct": 0.0,
+                "estimated_tokens_saved": 0,
+            }
+
+        state = self.session_store.load(session_id)
+        trace_ids: list[str] = []
+
+        if not dry_run:
+            if loaded_skills:
+                state = self.session_store.record_loaded_skills(
+                    session_id=session_id,
+                    loaded_skills=loaded_skills,
+                )
+            generation = state.generation
+            query_fp = _sha256_text(query)
+
+            # 1. RETRIEVED stage
+            if search_result.candidates:
+                for rank_idx, cand in enumerate(search_result.candidates, start=1):
+                    ev = self.trace_logger.log_event(
+                        session_id=session_id,
+                        generation=generation,
+                        stage=TraceStage.RETRIEVED,
+                        skill_id=cand.skill_id,
+                        version=cand.version,
+                        sha256=cand.content_hash,
+                        delivery_evidence={
+                            "query_sha256": query_fp,
+                            "rank": rank_idx,
+                            "score": round(cand.score, 6),
+                            "matched_via": list(cand.matched_via),
+                            "search_status": search_result.status,
+                            "index_revision": search_result.index_revision,
+                        },
+                    )
+                    trace_ids.append(ev["trace_id"])
+            else:
+                ev = self.trace_logger.log_event(
+                    session_id=session_id,
+                    generation=generation,
+                    stage=TraceStage.RETRIEVED,
+                    skill_id="",
+                    version="",
+                    sha256=query_fp,
+                    delivery_evidence={
+                        "query_sha256": query_fp,
+                        "candidate_count": 0,
+                        "search_status": search_result.status,
+                        "index_revision": search_result.index_revision,
+                        "error_detail": search_result.error_detail,
+                    },
+                )
+                trace_ids.append(ev["trace_id"])
+
+            # 2. SELECTED stage
+            selected_ids = [c.skill_id for c in decision.selected]
+            primary_id = decision.primary.skill_id if decision.primary else ""
+            primary_ver = decision.primary.version if decision.primary else ""
+            primary_hash = decision.primary.content_hash if decision.primary else ""
+            ev_sel = self.trace_logger.log_event(
+                session_id=session_id,
+                generation=generation,
+                stage=TraceStage.SELECTED,
+                skill_id=primary_id,
+                version=primary_ver,
+                sha256=primary_hash,
+                delivery_evidence={
+                    "query_sha256": query_fp,
+                    "outcome": decision.outcome.value,
+                    "selected_skill_ids": selected_ids,
+                    "degraded_mode": decision.degraded_mode,
+                    "policy_blocks_count": len(decision.policy_blocks),
+                    "suppressed_duplicates_count": len(decision.suppressed_duplicates),
+                    "escalation_skill": decision.escalation_skill,
+                },
+            )
+            trace_ids.append(ev_sel["trace_id"])
+
+            # 3. EXPOSED and LOADED stages
+            if load_result is not None:
+                for tev in load_result.trace_events:
+                    sha = str(
+                        tev.metadata.get("loaded_sha256")
+                        or tev.metadata.get("exposed_sha256")
+                        or tev.metadata.get("content_hash")
+                        or ""
+                    )
+                    logged = self.trace_logger.log_event(
+                        session_id=session_id,
+                        generation=generation,
+                        stage=tev.stage,
+                        skill_id=tev.skill_id,
+                        version=tev.version,
+                        sha256=sha,
+                        delivery_evidence=dict(tev.metadata),
+                        trace_id=tev.trace_id,
+                    )
+                    trace_ids.append(logged["trace_id"])
+        else:
+            generation = state.generation
+
+        return RuntimeTurnResult(
+            session_id=session_id,
+            generation=generation,
+            query=query,
+            outcome=decision.outcome,
+            decision=decision,
+            load_result=load_result,
+            loaded_skills=loaded_skills,
+            char_savings=char_savings,
+            trace_ids=trace_ids,
+            degraded_mode=decision.degraded_mode,
+            search_status=search_result.status,
+            index_revision=search_result.index_revision,
+            dry_run=dry_run,
+        )
+
+    def load_skill(
+        self,
+        skill_id: str,
+        version: str | None = None,
+        query: str = "",
+        session_id: str = "default",
+        max_ref_modules: int = 2,
+        dry_run: bool = False,
+    ) -> tuple[LoadResult, SessionState, list[str]]:
+        """Perform a revision-pinned selective load for a specific skill."""
+        load_result = self.loader.load(
+            selections=[(skill_id, version)],
+            query=query,
+            max_ref_modules=max_ref_modules,
+        )
+        state = self.session_store.load(session_id)
+        trace_ids: list[str] = []
+        if not dry_run:
+            state = self.session_store.record_loaded_skills(
+                session_id=session_id,
+                loaded_skills=load_result.skills,
+            )
+            for tev in load_result.trace_events:
+                sha = str(
+                    tev.metadata.get("loaded_sha256")
+                    or tev.metadata.get("exposed_sha256")
+                    or tev.metadata.get("content_hash")
+                    or ""
+                )
+                logged = self.trace_logger.log_event(
+                    session_id=session_id,
+                    generation=state.generation,
+                    stage=tev.stage,
+                    skill_id=tev.skill_id,
+                    version=tev.version,
+                    sha256=sha,
+                    delivery_evidence=dict(tev.metadata),
+                    trace_id=tev.trace_id,
+                )
+                trace_ids.append(logged["trace_id"])
+        return load_result, state, trace_ids
+
+    def mark_applied(
+        self,
+        session_id: str,
+        skill_id: str,
+        outcome_passed: bool,
+        note: str = "",
+        version: str = "",
+    ) -> dict[str, Any]:
+        """Record APPLIED compliance evidence separately from LOADED delivery evidence."""
+        state = self.session_store.load(session_id)
+        resolved_version = version
+        content_hash = ""
+        for item in state.loaded_skills:
+            if item.get("skill_id") == skill_id:
+                if not resolved_version:
+                    resolved_version = str(item.get("version") or "")
+                content_hash = str(item.get("content_hash") or "")
+                break
+
+        note_sha256 = _sha256_text(note) if note else ""
+        return self.trace_logger.log_event(
+            session_id=session_id,
+            generation=state.generation,
+            stage=TraceStage.APPLIED,
+            skill_id=skill_id,
+            version=resolved_version,
+            sha256=content_hash,
+            compliance_evidence={
+                "outcome_passed": bool(outcome_passed),
+                "note_sha256": note_sha256,
+                "has_note": bool(note),
+            },
+        )
+
+    def recover_session(self, session_id: str) -> RecoveryPlan:
+        """Record compaction, increment generation, and verify pinned skill versions in registry."""
+        raw_plan = self.session_store.record_compaction_and_recover(session_id)
+        verified: list[dict[str, Any]] = []
+        missing: list[dict[str, Any]] = []
+
+        for item in raw_plan.skills_to_reexpose:
+            sid = str(item["skill_id"])
+            ver = str(item["version"])
+            expected_hash = str(item.get("content_hash") or "")
+            try:
+                pkg = self.registry.get_skill(sid, version=ver)
+            except SkillNotFoundError:
+                missing.append(
+                    {
+                        "skill_id": sid,
+                        "version": ver,
+                        "content_hash": expected_hash,
+                        "reason": "not_found_in_registry",
+                    }
+                )
+                continue
+
+            if pkg.state == SkillState.ARCHIVED:
+                missing.append(
+                    {
+                        "skill_id": sid,
+                        "version": ver,
+                        "content_hash": expected_hash,
+                        "reason": "archived",
+                    }
+                )
+                continue
+
+            if expected_hash and pkg.content_hash != expected_hash:
+                missing.append(
+                    {
+                        "skill_id": sid,
+                        "version": ver,
+                        "content_hash": expected_hash,
+                        "actual_hash": pkg.content_hash,
+                        "reason": "content_hash_mismatch",
+                    }
+                )
+                continue
+
+            verified.append(
+                {
+                    "skill_id": pkg.skill_id,
+                    "version": pkg.version,
+                    "content_hash": pkg.content_hash,
+                    "state": pkg.state.value,
+                    "loaded_modules": list(item.get("loaded_modules") or []),
+                }
+            )
+
+        return RecoveryPlan(
+            session_id=raw_plan.session_id,
+            generation=raw_plan.generation,
+            compaction_count=raw_plan.compaction_count,
+            recovered_at=raw_plan.recovered_at,
+            skills_to_reexpose=raw_plan.skills_to_reexpose,
+            directives=raw_plan.directives,
+            native_sources_seen=raw_plan.native_sources_seen,
+            verified_skills=verified,
+            missing_skills=missing,
+        )
+
+    def status(self) -> dict[str, Any]:
+        """Return registry state counts, index revision, embedding status, and Ollama health."""
+        all_skills = self.registry.list_skills(include_archived=True)
+        counts = {
+            SkillState.ACTIVE.value: 0,
+            SkillState.STALE.value: 0,
+            SkillState.ARCHIVED.value: 0,
+            SkillState.STAGED.value: 0,
+        }
+        for sk in all_skills:
+            counts[sk.state.value] = counts.get(sk.state.value, 0) + 1
+        counts["total"] = len(all_skills)
+
+        with self.index._connect() as conn:
+            index_revision = int(self.index._get_meta(conn, "index_revision", "0") or "0")
+            stored_model = self.index._get_meta(conn, "embedding_model", "")
+            stored_emb_status = self.index._get_meta(conn, "embedding_status", "")
+            last_sync_at = self.index._get_meta(conn, "last_sync_at", "")
+            indexed_docs = int(
+                conn.execute("SELECT COUNT(*) FROM skill_docs").fetchone()[0]
+            )
+            embedded_docs = int(
+                conn.execute("SELECT COUNT(*) FROM skill_vectors").fetchone()[0]
+            )
+
+        if not self.use_embeddings:
+            embedding_status = "disabled_fts_only"
+        elif indexed_docs == 0:
+            embedding_status = "empty_index"
+        elif stored_emb_status:
+            embedding_status = stored_emb_status
+        elif embedded_docs == indexed_docs:
+            embedding_status = "ok"
+        elif embedded_docs == 0:
+            embedding_status = "degraded_fts_only"
+        else:
+            embedding_status = "partial"
+
+        ollama_healthy = self.embed_client.health_check()
+
+        return {
+            "workspace_dir": str(self.workspace_dir),
+            "registry": counts,
+            "index": {
+                "index_revision": index_revision,
+                "indexed_docs": indexed_docs,
+                "embedded_docs": embedded_docs,
+                "last_sync_at": last_sync_at or None,
+            },
+            "embeddings": {
+                "enabled": self.use_embeddings,
+                "model": stored_model or self.ollama_model,
+                "status": embedding_status,
+                "ollama_url": self.ollama_url,
+                "ollama_healthy": ollama_healthy,
+            },
+        }
