@@ -84,7 +84,7 @@ class TestTrack1ContractFixes(unittest.TestCase):
 
             # 1a. Missing transitive dependency -> BlockedResolutionError with escalation_skill
             with self.assertRaises(BlockedResolutionError) as ctx_missing:
-                core.load_skill("parent-missing-dep")
+                core.load_skill("parent-missing-dep", session_id="t1-sess")
             self.assertEqual(ctx_missing.exception.escalation_skill, "instruction-conflict-resolution")
 
             # 1b. Forbidden transitive dependency -> BlockedResolutionError (and MCP surfaces escalation_skill)
@@ -96,11 +96,15 @@ class TestTrack1ContractFixes(unittest.TestCase):
                 reason="Blocked dep",
             )
             with self.assertRaises(BlockedResolutionError):
-                core.load_skill("parent-forbidden-dep", policies=[forbid_dep])
+                core.load_skill("parent-forbidden-dep", session_id="t1-sess", policies=[forbid_dep])
 
             core.policies = [forbid_dep]
             mcp = AIRMcpServer(core)
-            mcp_res = _mcp_call(mcp, "air_load_skill", {"skill_id": "parent-forbidden-dep"})
+            mcp_res = _mcp_call(
+                mcp,
+                "air_load_skill",
+                {"skill_id": "parent-forbidden-dep", "session_id": "t1-mcp"},
+            )
             self.assertTrue(mcp_res["isError"])
             err_data = json.loads(mcp_res["content"][0]["text"])
             self.assertEqual(err_data["error_type"], "BlockedResolutionError")
@@ -109,7 +113,7 @@ class TestTrack1ContractFixes(unittest.TestCase):
             # 1c. Conflicting transitive dependencies -> BlockedResolutionError
             core.policies = []
             with self.assertRaises(BlockedResolutionError):
-                core.load_skill("parent-conflict-deps")
+                core.load_skill("parent-conflict-deps", session_id="t1-sess")
 
             # 1d. REQUIRE vs FORBID conflict -> BlockedResolutionError (or NativeAuthorityConflictError if native)
             req_rule = PolicyRule(
@@ -127,7 +131,7 @@ class TestTrack1ContractFixes(unittest.TestCase):
                 reason="Forbidden",
             )
             with self.assertRaises(BlockedResolutionError):
-                core.load_skill("solo-skill", policies=[req_rule, forbid_req])
+                core.load_skill("solo-skill", session_id="t1-sess", policies=[req_rule, forbid_req])
 
             native_forbid = PolicyRule(
                 rule_id="native-forbid-req",
@@ -138,7 +142,7 @@ class TestTrack1ContractFixes(unittest.TestCase):
                 source_type=PolicySourceType.NATIVE,
             )
             with self.assertRaises(NativeAuthorityConflictError):
-                core.load_skill("solo-skill", policies=[req_rule, native_forbid])
+                core.load_skill("solo-skill", session_id="t1-sess", policies=[req_rule, native_forbid])
 
             # 1e. Compatible REQUIRE rule auto-includes req-skill alongside solo-skill
             load_res, _, _ = core.load_skill("solo-skill", policies=[req_rule], session_id="s-req")
@@ -166,7 +170,7 @@ class TestTrack1ContractFixes(unittest.TestCase):
 
             # Mismatched expected_content_hash fails closed with StaleResolutionError
             with self.assertRaises(StaleResolutionError):
-                core.load_skill("mutable-skill", expected_content_hash="deadbeef")
+                core.load_skill("mutable-skill", session_id="toctou-sess", expected_content_hash="deadbeef")
 
             # Modify skill on disk after search; MCP air_load_skill auto-syncs and catches TOCTOU drift
             (sdir / "SKILL.md").write_text(
@@ -176,7 +180,11 @@ class TestTrack1ContractFixes(unittest.TestCase):
             mcp_load = _mcp_call(
                 mcp,
                 "air_load_skill",
-                {"skill_id": "mutable-skill", "expected_content_hash": cand_hash},
+                {
+                    "skill_id": "mutable-skill",
+                    "session_id": "toctou-mcp",
+                    "expected_content_hash": cand_hash,
+                },
             )
             self.assertTrue(mcp_load["isError"])
             err_data = json.loads(mcp_load["content"][0]["text"])

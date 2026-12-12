@@ -268,9 +268,9 @@ class TestP0RoastFixes(unittest.TestCase):
 
             # Direct load_skill and MCP air_load_skill must block STAGED
             with self.assertRaises(LookupError):
-                core.load_skill("staged-skill")
+                core.load_skill("staged-skill", session_id="p0-2-sess")
             # Admin flag allow_inactive=True works in Python API (not exposed to MCP)
-            res_admin, _, _ = core.load_skill("staged-skill", allow_inactive=True)
+            res_admin, _, _ = core.load_skill("staged-skill", session_id="p0-2-sess", allow_inactive=True)
             self.assertEqual(res_admin.skills[0].skill_id, "staged-skill")
 
             # Direct load_skill enforces FORBID policy
@@ -283,11 +283,11 @@ class TestP0RoastFixes(unittest.TestCase):
             )
             core.policies = [forbid_rule]
             with self.assertRaises(PermissionError):
-                core.load_skill("active-skill")
+                core.load_skill("active-skill", session_id="p0-2-sess")
 
             # Direct load_skill enforces NativeAuthorityGuard
             with self.assertRaises(NativeAuthorityConflictError):
-                core.load_skill("override-skill")
+                core.load_skill("override-skill", session_id="p0-2-sess")
 
             # MCP air_load_skill cannot bypass gate for staged-skill
             mcp = AIRMcpServer(core)
@@ -296,7 +296,10 @@ class TestP0RoastFixes(unittest.TestCase):
                     "jsonrpc": "2.0",
                     "id": 1,
                     "method": "tools/call",
-                    "params": {"name": "air_load_skill", "arguments": {"skill_id": "staged-skill"}},
+                    "params": {
+                        "name": "air_load_skill",
+                        "arguments": {"skill_id": "staged-skill", "session_id": "p0-2-mcp"},
+                    },
                 }
             )
             self.assertIsNotNone(resp)

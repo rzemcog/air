@@ -10,6 +10,7 @@ from typing import Any, BinaryIO, TextIO
 from .core import AIRCore
 from .models import AgentProfile
 from .registry import SkillNotFoundError
+from .session import validate_session_id
 
 _SERVER_PROTOCOL_VERSION = "2024-11-05"
 
@@ -59,7 +60,7 @@ _TOOLS_SCHEMA: list[dict[str, Any]] = [
                     "default": "",
                     "description": "Query used to select relevant reference modules",
                 },
-                "session_id": {"type": "string", "default": "default"},
+                "session_id": {"type": "string", "description": "Explicit non-default session identifier"},
                 "max_ref_modules": {"type": "integer", "default": 2, "minimum": 0, "maximum": 20},
                 "expected_content_hash": {
                     "type": "string",
@@ -74,7 +75,7 @@ _TOOLS_SCHEMA: list[dict[str, Any]] = [
                     "description": "Optional agent profile identifier for agent-scoped overlays",
                 },
             },
-            "required": ["skill_id"],
+            "required": ["skill_id", "session_id"],
         },
     },
     {
@@ -352,7 +353,8 @@ class AIRMcpServer:
             raise ValueError("skill_id must be a non-empty string")
         version = str(args["version"]) if args.get("version") else None
         query = str(args.get("query") or "")
-        session_id = str(args.get("session_id") or "default")
+        raw_sid = args.get("session_id")
+        session_id = validate_session_id(raw_sid if isinstance(raw_sid, str) else None)
         max_ref_modules = int(args.get("max_ref_modules") if args.get("max_ref_modules") is not None else 2)
         expected_content_hash = (
             str(args["expected_content_hash"]) if args.get("expected_content_hash") else None

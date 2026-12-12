@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -14,9 +15,25 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator, Sequence
 
-from .models import TraceStage, utc_now_iso
+from .models import Scope, TraceStage, utc_now_iso
 
 _SAFE_SESSION_RE = re.compile(r"[^A-Za-z0-9_.-]+")
+
+
+class SessionIdentityError(ValueError):
+    """Raised when a sessionful mutating operation lacks an explicit non-default session_id."""
+
+
+def validate_session_id(session_id: str | None) -> str:
+    """Validate that session_id is an explicit, non-empty, non-'default' identifier."""
+    if not isinstance(session_id, str):
+        raise SessionIdentityError("Explicit non-empty session_id is required")
+    cleaned = session_id.strip()
+    if not cleaned or cleaned == "default":
+        raise SessionIdentityError(
+            "Explicit non-default session_id is required (missing, empty, or 'default' is rejected)"
+        )
+    return cleaned
 
 # Keys that must NEVER be written into trace.jsonl or native_sources_seen
 _FORBIDDEN_BODY_KEYS = frozenset(
@@ -87,6 +104,9 @@ class SessionState:
     loaded_skills: list[dict[str, Any]] = field(default_factory=list)
     native_sources_seen: list[dict[str, Any]] = field(default_factory=list)
     compaction_count: int = 0
+    parent_session_id: str | None = None
+    project_id: str | None = None
+    profile_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -97,10 +117,16 @@ class SessionState:
             "loaded_skills": list(self.loaded_skills),
             "native_sources_seen": list(self.native_sources_seen),
             "compaction_count": self.compaction_count,
+            "parent_session_id": self.parent_session_id,
+            "project_id": self.project_id,
+            "profile_id": self.profile_id,
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> SessionState:
+        raw_parent = data.get("parent_session_id")
+        raw_project = data.get("project_id")
+        raw_profile = data.get("profile_id")
         return cls(
             session_id=str(data.get("session_id") or "default"),
             generation=int(data.get("generation") or 0),
@@ -112,6 +138,9 @@ class SessionState:
                 for x in (data.get("native_sources_seen") or [])
             ],
             compaction_count=int(data.get("compaction_count") or 0),
+            parent_session_id=str(raw_parent) if raw_parent is not None else None,
+            project_id=str(raw_project) if raw_project is not None else None,
+            profile_id=str(raw_profile) if raw_profile is not None else None,
         )
 
 
@@ -128,6 +157,7 @@ class RecoveryPlan:
     native_sources_seen: list[dict[str, Any]] = field(default_factory=list)
     verified_skills: list[dict[str, Any]] = field(default_factory=list)
     missing_skills: list[dict[str, Any]] = field(default_factory=list)
+    blocked_or_stale_skills: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -140,6 +170,7 @@ class RecoveryPlan:
             "native_sources_seen": list(self.native_sources_seen),
             "verified_skills": list(self.verified_skills),
             "missing_skills": list(self.missing_skills),
+            "blocked_or_stale_skills": list(self.blocked_or_stale_skills),
         }
 
 
@@ -223,6 +254,9 @@ class SessionStateStore:
                 _normalize_native_fingerprint(x) for x in state.native_sources_seen
             ],
             compaction_count=int(state.compaction_count),
+            parent_session_id=state.parent_session_id,
+            project_id=state.project_id,
+            profile_id=state.profile_id,
         )
         target = self._session_path(state.session_id)
         payload = json.dumps(updated.to_dict(), indent=2, ensure_ascii=False)
@@ -256,6 +290,7 @@ class SessionStateStore:
         native_sources_seen: Sequence[dict[str, Any] | str] | None = None,
     ) -> SessionState:
         """Upsert loaded skills, directives, and native source fingerprints atomically."""
+        session_id = validate_session_id(session_id)
         with self._session_lock(session_id):
             state = self.load(session_id)
             by_id: dict[str, dict[str, Any]] = {
@@ -311,6 +346,7 @@ class SessionStateStore:
         directives: Sequence[dict[str, Any]],
     ) -> SessionState:
         """Persist active directives separately from GPA/catalog cache (ADR-011)."""
+        session_id = validate_session_id(session_id)
         with self._session_lock(session_id):
             state = self.load(session_id)
             state.directives = [dict(d) for d in directives]
@@ -329,8 +365,67 @@ class SessionStateStore:
             native_sources_seen=[{"source_id": source_id, "sha256": sha256}],
         )
 
+    def fork_subagent_session(
+        self,
+        parent_session_id: str,
+        child_session_id: str,
+        *,
+        inherit_directives: bool = True,
+        inherit_loaded_skills: bool = False,
+        allowed_scopes: Sequence[Scope | str] | None = None,
+        project_id: str | None = None,
+        profile_id: str | None = None,
+    ) -> SessionState:
+        """Fork an isolated child session from a parent session with explicit inheritance rules."""
+        parent_sid = validate_session_id(parent_session_id)
+        child_sid = validate_session_id(child_session_id)
+        if child_sid == parent_sid:
+            raise SessionIdentityError("child_session_id must differ from parent_session_id")
+
+        parent_state = self.load(parent_sid)
+
+        copied_directives: list[dict[str, Any]] = []
+        if inherit_directives:
+            allowed_scope_set = (
+                {
+                    s.value if isinstance(s, Scope) else str(s).lower()
+                    for s in allowed_scopes
+                }
+                if allowed_scopes is not None
+                else None
+            )
+            for d in parent_state.directives:
+                if not isinstance(d, dict):
+                    continue
+                if d.get("inheritable") is False:
+                    continue
+                if allowed_scope_set is not None:
+                    d_scope = str(d.get("scope") or Scope.GLOBAL.value).lower()
+                    if d_scope not in allowed_scope_set:
+                        continue
+                copied_directives.append(copy.deepcopy(d))
+
+        copied_skills: list[dict[str, Any]] = (
+            copy.deepcopy(parent_state.loaded_skills) if inherit_loaded_skills else []
+        )
+
+        with self._session_lock(child_sid):
+            child_state = SessionState(
+                session_id=child_sid,
+                generation=0,
+                directives=copied_directives,
+                loaded_skills=copied_skills,
+                native_sources_seen=[],
+                compaction_count=0,
+                parent_session_id=parent_sid,
+                project_id=project_id if project_id is not None else parent_state.project_id,
+                profile_id=profile_id,
+            )
+            return self.save(child_state)
+
     def record_compaction_and_recover(self, session_id: str) -> RecoveryPlan:
         """Increment compaction_count & generation, returning a compact RecoveryPlan."""
+        session_id = validate_session_id(session_id)
         with self._session_lock(session_id):
             state = self.load(session_id)
             state.compaction_count = int(state.compaction_count) + 1

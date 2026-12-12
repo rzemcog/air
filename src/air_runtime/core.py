@@ -30,7 +30,15 @@ from .models import (
 from .parser import compute_dir_hash, parse_yaml_frontmatter
 from .registry import SecurityGateError, SkillNotFoundError, SkillsRegistry
 from .selection_gate import SelectionDecision, SelectionGate
-from .session import RecoveryPlan, SessionState, SessionStateStore, TraceLogger
+from .session import (
+    RecoveryPlan,
+    SessionIdentityError,
+    SessionState,
+    SessionStateStore,
+    TraceLogger,
+    validate_session_id,
+)
+from .trust import TrustAssessment, TrustPolicyEngine, TrustProfileKind
 
 
 _SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
@@ -229,6 +237,7 @@ class AIRCore:
         run_security_scan: bool = False,
         require_security_scan: bool = False,
         native_sources: Mapping[str, str] | Sequence[str] = (),
+        trust_profile: TrustProfileKind | str = TrustProfileKind.TRUSTED_LOCAL,
     ) -> None:
         self.workspace_dir = Path(workspace_dir).resolve()
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
@@ -266,6 +275,12 @@ class AIRCore:
         self.run_security_scan = bool(run_security_scan)
         self.require_security_scan = bool(require_security_scan)
         self.native_sources = native_sources
+        self.trust_profile = (
+            trust_profile
+            if isinstance(trust_profile, TrustProfileKind)
+            else TrustProfileKind(str(trust_profile))
+        )
+        self.trust_engine = TrustPolicyEngine()
         self._last_source_scan_ts: float | None = None
         self._dir_stat_cache: dict[str, tuple[tuple[str, int, int], ...]] = {}
         self._known_source_skills: set[str] = set()
@@ -284,6 +299,7 @@ class AIRCore:
         self.loader = SelectiveLoader(
             self.registry,
             embed_client=self.embed_client if self.use_embeddings else None,
+            index=self.index,
         )
         self.authority_guard = NativeAuthorityGuard()
         self.session_store = SessionStateStore(self.workspace_dir / "sessions")
@@ -490,13 +506,40 @@ class AIRCore:
                             unchanged += 1
                         else:
                             next_ver = self._next_available_patch_version(sid, existing_pkg.version)
-                            if _import_with_fail_closed_stage(skill_dir, sid, version=next_ver, activate=True):
-                                updated_active.append(sid)
+                            assessment = TrustAssessment(
+                                provenance_verified=bool(existing_pkg.provenance),
+                                mutation_authority=(
+                                    "owner_local"
+                                    if self.trust_profile == TrustProfileKind.TRUSTED_LOCAL
+                                    else "proposal_only"
+                                ),
+                                security_status="unscanned",
+                                functional_validity="unverified",
+                            )
+                            can_auto, _ = self.trust_engine.can_auto_activate(
+                                self.trust_profile,
+                                assessment,
+                                is_new_skill=False,
+                            )
+                            if can_auto:
+                                if _import_with_fail_closed_stage(skill_dir, sid, version=next_ver, activate=True):
+                                    updated_active.append(sid)
+                            else:
+                                self.registry.import_skill(
+                                    skill_dir,
+                                    skill_id=sid,
+                                    version=next_ver,
+                                    run_security_scan=effective_scan,
+                                    require_security_scan=False,
+                                    activate=False,
+                                    dry_run=dry_run,
+                                )
+                                new_staged.append(sid)
                     else:
                         # Respect non-active lifecycle states (staged/stale/archived)
                         unchanged += 1
                 else:
-                    if trust_new:
+                    if trust_new and self.trust_profile == TrustProfileKind.TRUSTED_LOCAL:
                         if _import_with_fail_closed_stage(skill_dir, sid, activate=True):
                             new_activated.append(sid)
                     else:
@@ -605,10 +648,32 @@ class AIRCore:
         )
         return search_result, decision
 
+    def fork_subagent_session(
+        self,
+        parent_session_id: str,
+        child_session_id: str,
+        *,
+        inherit_directives: bool = True,
+        inherit_loaded_skills: bool = False,
+        allowed_scopes: Sequence[Scope | str] | None = None,
+        project_id: str | None = None,
+        profile_id: str | None = None,
+    ) -> SessionState:
+        """Fork an isolated child session from a parent session with explicit inheritance rules."""
+        return self.session_store.fork_subagent_session(
+            parent_session_id=parent_session_id,
+            child_session_id=child_session_id,
+            inherit_directives=inherit_directives,
+            inherit_loaded_skills=inherit_loaded_skills,
+            allowed_scopes=allowed_scopes,
+            project_id=project_id,
+            profile_id=profile_id,
+        )
+
     def route_and_load(
         self,
         query: str,
-        session_id: str = "default",
+        session_id: str | None = None,
         profile: AgentProfile | None = None,
         policies: Sequence[PolicyRule] | None = None,
         allow_fts_fallback: bool = True,
@@ -617,6 +682,15 @@ class AIRCore:
         top_k: int = 10,
     ) -> RuntimeTurnResult:
         """Execute full AIR turn: sync -> search -> select -> load -> persist session -> trace."""
+        if not dry_run:
+            effective_session_id = validate_session_id(session_id)
+        else:
+            effective_session_id = (
+                session_id.strip()
+                if isinstance(session_id, str) and session_id.strip()
+                else "default"
+            )
+
         search_result, decision = self.search(
             query=query,
             top_k=top_k,
@@ -692,13 +766,13 @@ class AIRCore:
                 "estimated_tokens_saved": 0,
             }
 
-        state = self.session_store.load(session_id)
+        state = self.session_store.load(effective_session_id)
         trace_ids: list[str] = []
 
         if not dry_run:
             if loaded_skills:
                 state = self.session_store.record_loaded_skills(
-                    session_id=session_id,
+                    session_id=effective_session_id,
                     loaded_skills=loaded_skills,
                 )
             generation = state.generation
@@ -708,7 +782,7 @@ class AIRCore:
             if search_result.candidates:
                 for rank_idx, cand in enumerate(search_result.candidates, start=1):
                     ev = self.trace_logger.log_event(
-                        session_id=session_id,
+                        session_id=effective_session_id,
                         generation=generation,
                         stage=TraceStage.RETRIEVED,
                         skill_id=cand.skill_id,
@@ -726,7 +800,7 @@ class AIRCore:
                     trace_ids.append(ev["trace_id"])
             else:
                 ev = self.trace_logger.log_event(
-                    session_id=session_id,
+                    session_id=effective_session_id,
                     generation=generation,
                     stage=TraceStage.RETRIEVED,
                     skill_id="",
@@ -748,7 +822,7 @@ class AIRCore:
             primary_ver = decision.primary.version if decision.primary else ""
             primary_hash = decision.primary.content_hash if decision.primary else ""
             ev_sel = self.trace_logger.log_event(
-                session_id=session_id,
+                session_id=effective_session_id,
                 generation=generation,
                 stage=TraceStage.SELECTED,
                 skill_id=primary_id,
@@ -776,7 +850,7 @@ class AIRCore:
                         or ""
                     )
                     logged = self.trace_logger.log_event(
-                        session_id=session_id,
+                        session_id=effective_session_id,
                         generation=generation,
                         stage=tev.stage,
                         skill_id=tev.skill_id,
@@ -790,7 +864,7 @@ class AIRCore:
             generation = state.generation
 
         return RuntimeTurnResult(
-            session_id=session_id,
+            session_id=effective_session_id,
             generation=generation,
             query=query,
             outcome=decision.outcome,
@@ -810,7 +884,7 @@ class AIRCore:
         skill_id: str,
         version: str | None = None,
         query: str = "",
-        session_id: str = "default",
+        session_id: str | None = None,
         max_ref_modules: int = 2,
         dry_run: bool = False,
         allow_inactive: bool = False,
@@ -819,17 +893,26 @@ class AIRCore:
         expected_content_hash: str | None = None,
         project_id: str | None = None,
         profile: AgentProfile | None = None,
+        profile_id: str | None = None,
         scope_chain: Sequence[Scope | str] = (Scope.GLOBAL, Scope.PROJECT, Scope.AGENT),
     ) -> tuple[LoadResult, SessionState, list[str]]:
         """Perform a revision-pinned selective load with full SelectionGate parity and TOCTOU guard."""
-        profile_id = profile.profile_id if profile is not None else None
+        if not dry_run:
+            effective_session_id = validate_session_id(session_id)
+        else:
+            effective_session_id = (
+                session_id.strip()
+                if isinstance(session_id, str) and session_id.strip()
+                else "default"
+            )
+        effective_profile_id = profile.profile_id if profile is not None else profile_id
         pkg = self.registry.get_effective_skill(
             skill_id,
             scope_chain=scope_chain,
             version=version,
             active_only=not allow_inactive,
             project_id=project_id,
-            profile_id=profile_id,
+            profile_id=effective_profile_id,
         )
         if expected_content_hash is not None and pkg.content_hash != expected_content_hash:
             raise StaleResolutionError(
@@ -918,7 +1001,7 @@ class AIRCore:
                 )
 
         _check_pkg_policies(pkg)
-        state = self.session_store.load(session_id)
+        state = self.session_store.load(effective_session_id)
 
         def _check_conflicts(cand: SkillPackage, selected_list: Sequence[SkillPackage]) -> None:
             for other in selected_list:
@@ -942,7 +1025,7 @@ class AIRCore:
                         scope_chain=scope_chain,
                         active_only=False,
                         project_id=project_id,
-                        profile_id=profile_id,
+                        profile_id=effective_profile_id,
                     )
                     if cand.skill_id in loaded_pkg.conflicts_with:
                         raise BlockedResolutionError(
@@ -982,7 +1065,7 @@ class AIRCore:
                             scope_chain=scope_chain,
                             active_only=not allow_inactive,
                             project_id=project_id,
-                            profile_id=profile_id,
+                            profile_id=effective_profile_id,
                         )
                     except SkillNotFoundError as exc:
                         raise BlockedResolutionError(
@@ -1032,7 +1115,7 @@ class AIRCore:
                         scope_chain=scope_chain,
                         active_only=not allow_inactive,
                         project_id=project_id,
-                        profile_id=profile_id,
+                        profile_id=effective_profile_id,
                     )
                 except SkillNotFoundError:
                     continue
@@ -1073,7 +1156,7 @@ class AIRCore:
             scope_chain=scope_chain,
             active_only=not allow_inactive,
             project_id=project_id,
-            profile_id=profile_id,
+            profile_id=effective_profile_id,
         )
 
         native_rules = [
@@ -1097,7 +1180,7 @@ class AIRCore:
         trace_ids: list[str] = []
         if not dry_run:
             state = self.session_store.record_loaded_skills(
-                session_id=session_id,
+                session_id=effective_session_id,
                 loaded_skills=load_result.skills,
             )
             for tev in load_result.trace_events:
@@ -1108,7 +1191,7 @@ class AIRCore:
                     or ""
                 )
                 logged = self.trace_logger.log_event(
-                    session_id=session_id,
+                    session_id=effective_session_id,
                     generation=state.generation,
                     stage=tev.stage,
                     skill_id=tev.skill_id,
@@ -1129,6 +1212,7 @@ class AIRCore:
         version: str = "",
     ) -> dict[str, Any]:
         """Record APPLIED compliance evidence separately from LOADED delivery evidence."""
+        session_id = validate_session_id(session_id)
         state = self.session_store.load(session_id)
         resolved_version = version
         content_hash = ""
@@ -1154,52 +1238,139 @@ class AIRCore:
             },
         )
 
-    def recover_session(self, session_id: str) -> RecoveryPlan:
-        """Record compaction, increment generation, and verify pinned skill versions in registry."""
+    def recover_session(
+        self,
+        session_id: str,
+        *,
+        policies: Sequence[PolicyRule] | None = None,
+        project_id: str | None = None,
+        profile_id: str | None = None,
+        scope_chain: Sequence[Scope | str] = (Scope.GLOBAL, Scope.PROJECT, Scope.AGENT),
+    ) -> RecoveryPlan:
+        """Record compaction, increment generation, and re-validate loaded skills against registry, overlays, and policies."""
+        session_id = validate_session_id(session_id)
         raw_plan = self.session_store.record_compaction_and_recover(session_id)
+        active_policies = self.policies if policies is None else list(policies)
+
+        def _matches_rule(rule: PolicyRule, target: SkillPackage) -> bool:
+            pat = rule.target_pattern.strip().lower()
+            if not pat:
+                return False
+            return fnmatch.fnmatchcase(target.skill_id.lower(), pat) or fnmatch.fnmatchcase(
+                target.name.lower(), pat
+            )
+
+        reexpose: list[dict[str, Any]] = []
         verified: list[dict[str, Any]] = []
         missing: list[dict[str, Any]] = []
+        blocked_or_stale: list[dict[str, Any]] = []
 
         for item in raw_plan.skills_to_reexpose:
             sid = str(item["skill_id"])
             ver = str(item["version"])
             expected_hash = str(item.get("content_hash") or "")
+
             try:
-                pkg = self.registry.get_skill(sid, version=ver, active_only=False)
-            except SkillNotFoundError:
-                missing.append(
-                    {
-                        "skill_id": sid,
-                        "version": ver,
-                        "content_hash": expected_hash,
-                        "reason": "not_found_in_registry",
-                    }
+                pkg = self.registry.get_effective_skill(
+                    sid,
+                    scope_chain=scope_chain,
+                    active_only=True,
+                    project_id=project_id,
+                    profile_id=profile_id,
                 )
+            except SkillNotFoundError:
+                reason = "not_found_in_registry"
+                try:
+                    raw_pkg = self.registry.get_skill(sid, version=ver, active_only=False)
+                    reason = raw_pkg.state.value
+                except SkillNotFoundError:
+                    try:
+                        raw_pkg = self.registry.get_skill(sid, active_only=False)
+                        reason = raw_pkg.state.value
+                    except SkillNotFoundError:
+                        reason = "not_found_in_registry"
+                entry = {
+                    "skill_id": sid,
+                    "version": ver,
+                    "content_hash": expected_hash,
+                    "reason": reason,
+                }
+                missing.append(entry)
+                blocked_or_stale.append(entry)
                 continue
 
-            if pkg.state == SkillState.ARCHIVED:
-                missing.append(
-                    {
-                        "skill_id": sid,
-                        "version": ver,
-                        "content_hash": expected_hash,
-                        "reason": "archived",
-                    }
-                )
+            if bool(pkg.provenance.get("overlay_disabled", False)):
+                entry = {
+                    "skill_id": sid,
+                    "version": ver,
+                    "content_hash": expected_hash,
+                    "reason": "overlay_disabled",
+                }
+                missing.append(entry)
+                blocked_or_stale.append(entry)
+                continue
+
+            if pkg.version != ver:
+                entry = {
+                    "skill_id": sid,
+                    "version": ver,
+                    "actual_version": pkg.version,
+                    "content_hash": expected_hash,
+                    "reason": "version_changed",
+                }
+                missing.append(entry)
+                blocked_or_stale.append(entry)
                 continue
 
             if expected_hash and pkg.content_hash != expected_hash:
-                missing.append(
-                    {
-                        "skill_id": sid,
-                        "version": ver,
-                        "content_hash": expected_hash,
-                        "actual_hash": pkg.content_hash,
-                        "reason": "content_hash_mismatch",
-                    }
-                )
+                entry = {
+                    "skill_id": sid,
+                    "version": ver,
+                    "content_hash": expected_hash,
+                    "actual_hash": pkg.content_hash,
+                    "reason": "content_hash_mismatch",
+                }
+                missing.append(entry)
+                blocked_or_stale.append(entry)
                 continue
 
+            forbid_rules: list[PolicyRule] = []
+            require_rules: list[PolicyRule] = []
+            for rule in active_policies:
+                if not _matches_rule(rule, pkg):
+                    continue
+                mod = rule.modality.value if isinstance(rule.modality, PolicyModality) else str(rule.modality).lower()
+                if mod == PolicyModality.FORBID.value:
+                    forbid_rules.append(rule)
+                elif mod == PolicyModality.REQUIRE.value:
+                    require_rules.append(rule)
+
+            if forbid_rules and require_rules:
+                entry = {
+                    "skill_id": sid,
+                    "version": ver,
+                    "content_hash": expected_hash,
+                    "rule_id": forbid_rules[0].rule_id,
+                    "reason": f"policy_conflict:{require_rules[0].rule_id}_vs_{forbid_rules[0].rule_id}",
+                }
+                missing.append(entry)
+                blocked_or_stale.append(entry)
+                continue
+
+            if forbid_rules:
+                rule = forbid_rules[0]
+                entry = {
+                    "skill_id": sid,
+                    "version": ver,
+                    "content_hash": expected_hash,
+                    "rule_id": rule.rule_id,
+                    "reason": f"policy_forbid:{rule.rule_id}:{rule.reason}",
+                }
+                missing.append(entry)
+                blocked_or_stale.append(entry)
+                continue
+
+            reexpose.append(dict(item))
             verified.append(
                 {
                     "skill_id": pkg.skill_id,
@@ -1210,16 +1381,62 @@ class AIRCore:
                 }
             )
 
+        # Check active REQUIRE rules for missing/unavailable required skills
+        reexposed_pkgs = [
+            self.registry.get_effective_skill(
+                str(r["skill_id"]),
+                scope_chain=scope_chain,
+                active_only=True,
+                project_id=project_id,
+                profile_id=profile_id,
+            )
+            for r in reexpose
+        ]
+        for rule in active_policies:
+            mod = rule.modality.value if isinstance(rule.modality, PolicyModality) else str(rule.modality).lower()
+            if mod != PolicyModality.REQUIRE.value:
+                continue
+            if any(_matches_rule(rule, sp) for sp in reexposed_pkgs):
+                continue
+            req_available = False
+            for cand in self.registry.list_skills(include_archived=False):
+                if not _matches_rule(rule, cand):
+                    continue
+                try:
+                    eff_req = self.registry.get_effective_skill(
+                        cand.skill_id,
+                        scope_chain=scope_chain,
+                        active_only=True,
+                        project_id=project_id,
+                        profile_id=profile_id,
+                    )
+                    if eff_req.state == SkillState.ACTIVE and not bool(
+                        eff_req.provenance.get("overlay_disabled", False)
+                    ):
+                        req_available = True
+                        break
+                except SkillNotFoundError:
+                    continue
+            if not req_available:
+                blocked_or_stale.append(
+                    {
+                        "skill_id": rule.target_pattern,
+                        "rule_id": rule.rule_id,
+                        "reason": f"policy_require_unavailable:{rule.rule_id}:{rule.reason}",
+                    }
+                )
+
         return RecoveryPlan(
             session_id=raw_plan.session_id,
             generation=raw_plan.generation,
             compaction_count=raw_plan.compaction_count,
             recovered_at=raw_plan.recovered_at,
-            skills_to_reexpose=raw_plan.skills_to_reexpose,
+            skills_to_reexpose=reexpose,
             directives=raw_plan.directives,
             native_sources_seen=raw_plan.native_sources_seen,
             verified_skills=verified,
             missing_skills=missing,
+            blocked_or_stale_skills=blocked_or_stale,
         )
 
     def status(self) -> dict[str, Any]:

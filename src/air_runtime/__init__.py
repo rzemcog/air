@@ -10,7 +10,16 @@ from .embeddings import (
     pack_vector,
     unpack_vector,
 )
-from .indexer import SearchCandidate, SearchResult, SkillIndex, SyncReport
+from .enrichment import (
+    ApplicationAuthority,
+    EnrichedMetadata,
+    EnrichmentRecord,
+    SourceSpan,
+    TrustTier,
+    VerificationStatus,
+    enrich_skill_deterministic,
+)
+from .indexer import ModuleCandidate, SearchCandidate, SearchResult, SkillIndex, SyncReport
 from .loader import LoadResult, LoadedSkill, SelectiveLoader
 from .mcp_server import AIRMcpServer
 from .models import (
@@ -29,7 +38,7 @@ from .models import (
     TraceEvent,
     TraceStage,
 )
-from .parser import SkillParseError, parse_skill_dir
+from .parser import SkillParseError, extract_markdown_sections, parse_skill_dir
 from .registry import (
     PinnedSkillError,
     SecurityGateError,
@@ -37,7 +46,8 @@ from .registry import (
     SkillsRegistry,
 )
 from .selection_gate import SelectionDecision, SelectionGate
-from .session import RecoveryPlan, SessionState, SessionStateStore, TraceLogger
+from .session import RecoveryPlan, SessionIdentityError, SessionState, SessionStateStore, TraceLogger
+from .trust import TrustAssessment, TrustPolicyEngine, TrustProfileKind
 
 __version__ = "0.1.0"
 
@@ -46,13 +56,17 @@ __all__ = [
     "AIRCore",
     "AIRMcpServer",
     "AgentProfile",
+    "ApplicationAuthority",
     "BlockedResolutionError",
     "DirSyncSummary",
     "EmbedResult",
     "EmbeddingUnavailableError",
+    "EnrichedMetadata",
+    "EnrichmentRecord",
     "LifecycleEvent",
     "LoadResult",
     "LoadedSkill",
+    "ModuleCandidate",
     "OllamaEmbedClient",
     "PinnedSkillError",
     "PolicyModality",
@@ -69,6 +83,7 @@ __all__ = [
     "SelectionGate",
     "SelectionOutcome",
     "SelectiveLoader",
+    "SessionIdentityError",
     "SessionState",
     "SessionStateStore",
     "SkillIndex",
@@ -79,12 +94,20 @@ __all__ = [
     "SkillParseError",
     "SkillState",
     "SkillsRegistry",
+    "SourceSpan",
     "StaleResolutionError",
     "SyncReport",
     "TraceEvent",
     "TraceLogger",
     "TraceStage",
+    "TrustAssessment",
+    "TrustPolicyEngine",
+    "TrustProfileKind",
+    "TrustTier",
+    "VerificationStatus",
     "cosine_similarity",
+    "enrich_skill_deterministic",
+    "extract_markdown_sections",
     "normalize_vector",
     "pack_vector",
     "parse_skill_dir",

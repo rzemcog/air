@@ -228,8 +228,11 @@ def _as_str_list(value: Any) -> list[str]:
     return [str(value).strip()]
 
 
-def _extract_markdown_sections(text: str, relative_path: str) -> list[SkillModule]:
-    """Split markdown text into SkillModule sections by H1-H3 headings."""
+def extract_markdown_sections(text: str, rel_path: str = "SKILL.md") -> list[SkillModule]:
+    """Split markdown text into SkillModule sections by H1-H3 headings.
+
+    Preserves any leading preamble/invariants before the first heading as section 0.
+    """
     lines = text.splitlines(keepends=True)
     sections: list[tuple[str, list[str]]] = []
     current_heading = ""
@@ -263,22 +266,28 @@ def _extract_markdown_sections(text: str, relative_path: str) -> list[SkillModul
     if not sections:
         raw_text = text.strip()
         if raw_text:
-            sections.append((Path(relative_path).stem, [raw_text]))
+            sections.append((Path(rel_path).stem, [raw_text]))
 
+    default_preamble_heading = "Preamble" if rel_path == "SKILL.md" else Path(rel_path).stem
     modules: list[SkillModule] = []
     for heading, chunks in sections:
         section_text = "\n".join(chunks)
         encoded = section_text.encode("utf-8")
         modules.append(
             SkillModule(
-                relative_path=relative_path,
-                heading=heading or Path(relative_path).stem,
+                relative_path=rel_path,
+                heading=heading or default_preamble_heading,
                 byte_size=len(encoded),
                 content_hash=hashlib.sha256(encoded).hexdigest(),
                 text=section_text,
             )
         )
     return modules
+
+
+def _extract_markdown_sections(text: str, relative_path: str) -> list[SkillModule]:
+    """Backwards-compatible alias for extract_markdown_sections."""
+    return extract_markdown_sections(text, rel_path=relative_path)
 
 
 def _extract_body_headings(body: str) -> list[str]:
@@ -383,7 +392,9 @@ def parse_skill_dir(path: Path) -> SkillPackage:
     if ".." in skill_id or "/" in skill_id or "\\" in skill_id:
         raise SkillParseError(f"Invalid skill_id: {skill_id!r}")
 
+    body_clean = body.strip()
     body_headings = _extract_body_headings(body)
+    body_sections = extract_markdown_sections(body_clean, "SKILL.md") if body_clean else []
 
     return SkillPackage(
         skill_id=skill_id,
@@ -393,7 +404,7 @@ def parse_skill_dir(path: Path) -> SkillPackage:
         license_id=license_id,
         name=name,
         description=description,
-        body=body.strip(),
+        body=body_clean,
         triggers=_as_str_list(frontmatter.get("triggers")),
         exclusions=_as_str_list(frontmatter.get("exclusions")),
         aliases_ru_en=_as_str_list(frontmatter.get("aliases_ru_en") or frontmatter.get("aliases")),
@@ -402,6 +413,7 @@ def parse_skill_dir(path: Path) -> SkillPackage:
             frontmatter.get("conflicts_with") or frontmatter.get("conflicts")
         ),
         modules=modules,
+        body_sections=body_sections,
         scripts=scripts,
         assets=assets,
         state=SkillState.STAGED,

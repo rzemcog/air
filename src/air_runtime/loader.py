@@ -6,14 +6,33 @@ import hashlib
 import re
 import uuid
 from dataclasses import dataclass, field
-from typing import Sequence
+from typing import TYPE_CHECKING, Sequence
 
 from .embeddings import EmbeddingUnavailableError, OllamaEmbedClient, cosine_similarity
-from .indexer import SearchCandidate
+from .indexer import ModuleCandidate, SearchCandidate
 from .models import Scope, SkillModule, SkillState, TraceEvent, TraceStage
 from .registry import SkillsRegistry
 
+if TYPE_CHECKING:
+    from .indexer import SkillIndex
+
+_RRF_K = 60
 _TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
+_MANDATORY_LINE_RE = re.compile(
+    r"(?:required|mandatory|always\s+load|must\s+(?:read|load)|обязательно)",
+    re.IGNORECASE,
+)
+_REF_PATH_RE = re.compile(r"(references/[A-Za-z0-9_./-]+\.md)")
+
+
+def _detect_mandatory_refs(body: str, explicit_refs: Sequence[str] = ()) -> set[str]:
+    """Identify reference paths explicitly marked mandatory in SKILL.md or passed via mandatory_refs."""
+    mandatory: set[str] = {str(r).strip().lstrip("./") for r in explicit_refs if str(r).strip()}
+    for line in body.splitlines():
+        if _MANDATORY_LINE_RE.search(line):
+            for match in _REF_PATH_RE.finditer(line):
+                mandatory.add(match.group(1))
+    return mandatory
 
 
 def _tokenize(text: str) -> set[str]:
@@ -74,9 +93,13 @@ class SelectiveLoader:
         self,
         registry: SkillsRegistry,
         embed_client: OllamaEmbedClient | None = None,
+        index: SkillIndex | None = None,
+        hybrid_mode: bool = False,
     ) -> None:
         self.registry = registry
         self.embed_client = embed_client
+        self.index = index
+        self.hybrid_mode = bool(hybrid_mode)
 
     def load(
         self,
@@ -88,6 +111,8 @@ class SelectiveLoader:
         min_module_similarity: float = 0.45,
         project_id: str | None = None,
         profile_id: str | None = None,
+        hybrid_mode: bool | None = None,
+        mandatory_refs: Sequence[str] = (),
     ) -> LoadResult:
         """Load selected skills pinned by version, selecting only relevant references/ modules."""
         query_tokens = _tokenize(query)
@@ -119,6 +144,16 @@ class SelectiveLoader:
             all_modules = list(pkg.modules)
             module_scores: dict[str, float] = {}
             abstained_reason: str | None = None
+            mandatory_paths = _detect_mandatory_refs(pkg.body, mandatory_refs)
+            use_hybrid = (
+                hybrid_mode
+                if hybrid_mode is not None
+                else (
+                    self.hybrid_mode
+                    or (self.index is not None and self.index.has_module_vectors(pkg.skill_id))
+                )
+            )
+
             if max_ref_modules > 0 and all_modules:
                 scored = [
                     (idx, mod, _score_module(mod, query_tokens))
@@ -126,43 +161,102 @@ class SelectiveLoader:
                 ]
                 positive = [item_s for item_s in scored if item_s[2][0] > 0]
                 positive.sort(key=lambda x: (-x[2][0], -x[2][1], x[0]))
-                selected_mods = [m for _, m, _ in positive[:max_ref_modules]]
-                for _, mod, sc in positive:
-                    module_scores[mod.relative_path] = float(sc[0])
 
-                # Cross-lingual fallback: embed query + module headings in 1 batched call
-                if not selected_mods and query.strip() and self.embed_client is not None:
-                    try:
-                        mod_labels = [
-                            f"{m.heading} ({m.relative_path})" if m.heading else m.relative_path
-                            for m in all_modules
-                        ]
-                        embed_res = self.embed_client.embed([query] + mod_labels)
-                        if len(embed_res.vectors) == 1 + len(all_modules):
-                            q_vec = embed_res.vectors[0]
-                            sem_scored = [
-                                (cosine_similarity(q_vec, embed_res.vectors[idx + 1]), idx, mod)
-                                for idx, mod in enumerate(all_modules)
+                if use_hybrid and self.index is not None and query.strip():
+                    lex_rank_by_idx: dict[int, int] = {
+                        idx: rank for rank, (idx, _, _) in enumerate(positive, start=1)
+                    }
+                    mod_cands = self.index.search_modules(
+                        query,
+                        skill_id=pkg.skill_id,
+                        top_k=max(len(all_modules) * 3, 20),
+                        use_embeddings=(self.embed_client is not None),
+                    )
+                    ref_cands = [mc for mc in mod_cands if mc.section_kind == "reference"]
+                    cand_by_key: dict[tuple[str, str], ModuleCandidate] = {
+                        (mc.rel_path, mc.content_hash): mc for mc in ref_cands
+                    }
+                    cand_by_path: dict[str, ModuleCandidate] = {}
+                    for mc in ref_cands:
+                        cand_by_path.setdefault(mc.rel_path, mc)
+
+                    fused_list: list[tuple[float, int, SkillModule]] = []
+                    for idx, mod in enumerate(all_modules):
+                        lex_r = lex_rank_by_idx.get(idx)
+                        mc = cand_by_key.get((mod.relative_path, mod.content_hash)) or cand_by_path.get(
+                            mod.relative_path
+                        )
+                        dense_r = mc.dense_rank if mc is not None else None
+                        dense_s = mc.dense_score if mc is not None else None
+
+                        rrf = 0.0
+                        if lex_r is not None:
+                            rrf += 1.0 / (_RRF_K + lex_r)
+                        if dense_r is not None:
+                            rrf += 1.0 / (_RRF_K + dense_r)
+                            if dense_s is not None and dense_s >= 0.50:
+                                rrf += (dense_s - 0.50) * 0.15
+                            elif dense_s is not None and dense_s < min_module_similarity:
+                                rrf *= 0.30
+
+                        if rrf > 0.0:
+                            module_scores[mod.relative_path] = max(
+                                module_scores.get(mod.relative_path, 0.0),
+                                round(rrf, 6),
+                            )
+                            fused_list.append((rrf, idx, mod))
+
+                    fused_list.sort(key=lambda x: (-x[0], x[1]))
+                    selected_mods = [m for _, _, m in fused_list[:max_ref_modules]]
+                else:
+                    selected_mods = [m for _, m, _ in positive[:max_ref_modules]]
+                    for _, mod, sc in positive:
+                        module_scores[mod.relative_path] = float(sc[0])
+
+                    # Cross-lingual fallback: embed query + module headings in 1 batched call
+                    if not selected_mods and query.strip() and self.embed_client is not None:
+                        try:
+                            mod_labels = [
+                                f"{m.heading} ({m.relative_path})" if m.heading else m.relative_path
+                                for m in all_modules
                             ]
-                            module_scores = {
-                                mod.relative_path: round(score, 6)
-                                for score, _, mod in sem_scored
-                            }
-                            qualified = [
-                                (score, idx, mod)
-                                for score, idx, mod in sem_scored
-                                if score >= min_module_similarity
-                            ]
-                            qualified.sort(key=lambda x: (-x[0], x[1]))
-                            if qualified:
-                                selected_mods = [m for _, _, m in qualified[:max_ref_modules]]
-                            else:
-                                selected_mods = []
-                                abstained_reason = "below_module_similarity_threshold"
-                    except EmbeddingUnavailableError:
-                        selected_mods = []
+                            embed_res = self.embed_client.embed([query] + mod_labels)
+                            if len(embed_res.vectors) == 1 + len(all_modules):
+                                q_vec = embed_res.vectors[0]
+                                sem_scored = [
+                                    (cosine_similarity(q_vec, embed_res.vectors[idx + 1]), idx, mod)
+                                    for idx, mod in enumerate(all_modules)
+                                ]
+                                module_scores = {
+                                    mod.relative_path: round(score, 6)
+                                    for score, _, mod in sem_scored
+                                }
+                                qualified = [
+                                    (score, idx, mod)
+                                    for score, idx, mod in sem_scored
+                                    if score >= min_module_similarity
+                                ]
+                                qualified.sort(key=lambda x: (-x[0], x[1]))
+                                if qualified:
+                                    selected_mods = [m for _, _, m in qualified[:max_ref_modules]]
+                                else:
+                                    selected_mods = []
+                                    abstained_reason = "below_module_similarity_threshold"
+                        except EmbeddingUnavailableError:
+                            selected_mods = []
             else:
                 selected_mods = []
+
+            # Always include mandatory reference modules without duplicating
+            if mandatory_paths and all_modules:
+                selected_keys = {(m.relative_path, m.content_hash) for m in selected_mods}
+                mandatory_mods = [
+                    m for m in all_modules
+                    if m.relative_path in mandatory_paths
+                    and (m.relative_path, m.content_hash) not in selected_keys
+                ]
+                if mandatory_mods:
+                    selected_mods = mandatory_mods + selected_mods
 
             # Exposed trace (metadata/description only, no private body)
             exposed_fp = hashlib.sha256(

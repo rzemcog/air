@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
+from .trust import TrustAssessment, TrustProfileKind
+
 
 def utc_now_iso() -> str:
     """Return current UTC timestamp in ISO-8601 format."""
@@ -125,6 +127,7 @@ class SkillPackage:
     dependencies: list[str] = field(default_factory=list)
     conflicts_with: list[str] = field(default_factory=list)
     modules: list[SkillModule] = field(default_factory=list)
+    body_sections: list[SkillModule] = field(default_factory=list)
     scripts: list[str] = field(default_factory=list)
     assets: list[str] = field(default_factory=list)
     state: SkillState = SkillState.STAGED
