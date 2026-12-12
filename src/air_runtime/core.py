@@ -220,6 +220,17 @@ class AIRCore:
             raw_dirs.extend(source_skills_dirs)
         if source_skills_dir is not None:
             raw_dirs.append(source_skills_dir)
+        roots_cfg_path = self.workspace_dir / "source_roots.json"
+        if roots_cfg_path.is_file():
+            try:
+                cfg_data = json.loads(roots_cfg_path.read_text(encoding="utf-8"))
+                cfg_dirs = cfg_data.get("source_dirs", []) if isinstance(cfg_data, dict) else []
+                if isinstance(cfg_dirs, list):
+                    for cfg_item in cfg_dirs:
+                        if isinstance(cfg_item, str) and cfg_item.strip():
+                            raw_dirs.append(cfg_item.strip())
+            except Exception:
+                pass
         for item in raw_dirs:
             p = Path(item).resolve()
             if p not in seen_dirs:
