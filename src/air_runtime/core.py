@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fnmatch
 import hashlib
+import json
 import re
 import time
 from dataclasses import dataclass, field
@@ -229,7 +230,7 @@ class AIRCore:
                     for cfg_item in cfg_dirs:
                         if isinstance(cfg_item, str) and cfg_item.strip():
                             raw_dirs.append(cfg_item.strip())
-            except Exception:
+            except (OSError, ValueError):
                 pass
         for item in raw_dirs:
             p = Path(item).resolve()
