@@ -233,18 +233,37 @@ class AntigravityAdapter(BaseHostAdapter):
         self,
         python_exe: str | Path,
         workspace_dir: str | Path,
+        source_dir: str | Path | None = None,
+        pythonpath: str | Path | None = None,
     ) -> str:
         """Generate read-only mcp_config.json snippet for Antigravity."""
+        effective_source = (
+            Path(source_dir)
+            if source_dir is not None
+            else (Path.home() / ".agents" / "skills")
+        )
+        effective_pypath = (
+            Path(pythonpath)
+            if pythonpath is not None
+            else Path(__file__).resolve().parents[2]
+        )
         config = {
             "mcpServers": {
                 "air_skills": {
                     "command": str(python_exe),
                     "args": [
                         "-m",
-                        "air_runtime.mcp_server",
-                        "--workspace",
+                        "air_runtime",
+                        "--root",
                         str(workspace_dir),
+                        "--source-dir",
+                        str(effective_source),
+                        "mcp-serve",
                     ],
+                    "env": {
+                        "PYTHONPATH": str(effective_pypath),
+                        "PYTHONUTF8": "1",
+                    },
                 }
             }
         }

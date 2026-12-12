@@ -8,8 +8,9 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Sequence
 
+from .embeddings import EmbeddingUnavailableError, OllamaEmbedClient, cosine_similarity
 from .indexer import SearchCandidate
-from .models import Scope, SkillModule, TraceEvent, TraceStage
+from .models import Scope, SkillModule, SkillState, TraceEvent, TraceStage
 from .registry import SkillsRegistry
 
 _TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
@@ -67,8 +68,13 @@ class LoadResult:
 class SelectiveLoader:
     """Loads full SKILL.md (with overlays) + only top-K relevant reference modules."""
 
-    def __init__(self, registry: SkillsRegistry) -> None:
+    def __init__(
+        self,
+        registry: SkillsRegistry,
+        embed_client: OllamaEmbedClient | None = None,
+    ) -> None:
         self.registry = registry
+        self.embed_client = embed_client
 
     def load(
         self,
@@ -76,6 +82,7 @@ class SelectiveLoader:
         query: str,
         max_ref_modules: int = 2,
         scope_chain: Sequence[Scope | str] = (Scope.GLOBAL, Scope.PROJECT, Scope.AGENT),
+        active_only: bool = True,
     ) -> LoadResult:
         """Load selected skills pinned by version, selecting only relevant references/ modules."""
         query_tokens = _tokenize(query)
@@ -97,7 +104,10 @@ class SelectiveLoader:
                 skill_id,
                 scope_chain=scope_chain,
                 version=version,
+                active_only=active_only,
             )
+            if active_only and pkg.state != SkillState.ACTIVE:
+                raise ValueError(f"Skill {skill_id} is not ACTIVE (state={pkg.state.value})")
 
             # Exposed trace (metadata/description only, no private body)
             exposed_fp = hashlib.sha256(
@@ -126,6 +136,25 @@ class SelectiveLoader:
                 positive = [item_s for item_s in scored if item_s[2][0] > 0]
                 positive.sort(key=lambda x: (-x[2][0], -x[2][1], x[0]))
                 selected_mods = [m for _, m, _ in positive[:max_ref_modules]]
+
+                # Cross-lingual fallback: embed query + module headings in 1 batched call
+                if not selected_mods and query.strip() and self.embed_client is not None:
+                    try:
+                        mod_labels = [
+                            f"{m.heading} ({m.relative_path})" if m.heading else m.relative_path
+                            for m in all_modules
+                        ]
+                        embed_res = self.embed_client.embed([query] + mod_labels)
+                        if len(embed_res.vectors) == 1 + len(all_modules):
+                            q_vec = embed_res.vectors[0]
+                            sem_scored = [
+                                (cosine_similarity(q_vec, embed_res.vectors[idx + 1]), idx, mod)
+                                for idx, mod in enumerate(all_modules)
+                            ]
+                            sem_scored.sort(key=lambda x: (-x[0], x[1]))
+                            selected_mods = [m for _, _, m in sem_scored[:max_ref_modules]]
+                    except EmbeddingUnavailableError:
+                        selected_mods = []
             else:
                 selected_mods = []
 

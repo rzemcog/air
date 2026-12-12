@@ -266,14 +266,26 @@ class TestCodexDesktopAdapter(unittest.TestCase):
         toml_text = adapter.generate_mcp_config(
             python_exe=r"C:\Users\EgL\.local\bin\python3.11.exe",
             workspace_dir=r"G:\projects\air",
+            source_dir=r"C:\Users\EgL\.agents\skills",
+            pythonpath=r"G:\projects\air\src",
         )
         parsed = tomllib.loads(toml_text)
         server = parsed["mcp_servers"]["air_skills"]
         self.assertEqual(server["command"], r"C:\Users\EgL\.local\bin\python3.11.exe")
         self.assertEqual(
             server["args"],
-            ["-m", "air_runtime.mcp_server", "--workspace", r"G:\projects\air"],
+            [
+                "-m",
+                "air_runtime",
+                "--root",
+                r"G:\projects\air",
+                "--source-dir",
+                r"C:\Users\EgL\.agents\skills",
+                "mcp-serve",
+            ],
         )
+        self.assertEqual(server["env"]["PYTHONPATH"], r"G:\projects\air\src")
+        self.assertEqual(server["env"]["PYTHONUTF8"], "1")
 
 
 class TestAntigravityAdapter(unittest.TestCase):

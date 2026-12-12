@@ -186,6 +186,14 @@ class SkillsRegistry:
                     FOREIGN KEY (skill_id, version)
                         REFERENCES skill_versions(skill_id, version)
                 );
+
+                CREATE TABLE IF NOT EXISTS rolled_back_hashes (
+                    skill_id TEXT NOT NULL,
+                    content_hash TEXT NOT NULL,
+                    rolled_back_version TEXT NOT NULL,
+                    rolled_back_at TEXT NOT NULL,
+                    PRIMARY KEY (skill_id, content_hash)
+                );
                 """
             )
 
@@ -734,6 +742,25 @@ class SkillsRegistry:
                     f"Skill {skill_id} is already at version {target_version}"
                 )
 
+            prev_active_row = conn.execute(
+                "SELECT content_hash FROM skill_versions WHERE skill_id = ? AND version = ?",
+                (skill_id, active_row["active_version"]),
+            ).fetchone()
+            if prev_active_row is not None:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO rolled_back_hashes (
+                        skill_id, content_hash, rolled_back_version, rolled_back_at
+                    ) VALUES (?, ?, ?, ?)
+                    """,
+                    (
+                        skill_id,
+                        str(prev_active_row["content_hash"]),
+                        str(active_row["active_version"]),
+                        utc_now_iso(),
+                    ),
+                )
+
             self._activate_in_conn(
                 conn,
                 skill_id=skill_id,
@@ -743,7 +770,16 @@ class SkillsRegistry:
                 reason=reason or f"Rollback from {active_row['active_version']} to {target_version}",
                 actor=actor,
             )
-        return self.get_skill(skill_id, version=target_version)
+        return self.get_skill(skill_id, version=target_version, active_only=False)
+
+    def is_rolled_back_hash(self, skill_id: str, content_hash: str) -> bool:
+        """Return True if (skill_id, content_hash) was explicitly rolled back."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM rolled_back_hashes WHERE skill_id = ? AND content_hash = ?",
+                (skill_id, content_hash),
+            ).fetchone()
+        return row is not None
 
     def set_pin(
         self,
@@ -765,7 +801,7 @@ class SkillsRegistry:
                 "UPDATE skill_versions SET pinned = ? WHERE skill_id = ?",
                 (1 if pinned else 0, skill_id),
             )
-            pkg = self.get_skill(skill_id)
+            pkg = self.get_skill(skill_id, active_only=False)
             self._record_lifecycle(
                 conn,
                 skill_id=skill_id,
@@ -776,7 +812,7 @@ class SkillsRegistry:
                 reason=reason,
                 actor=actor,
             )
-        return self.get_skill(skill_id)
+        return self.get_skill(skill_id, active_only=False)
 
     def set_lifecycle_state(
         self,
@@ -788,7 +824,7 @@ class SkillsRegistry:
     ) -> dict[str, Any]:
         """Transition the current/active version of a skill to a new lifecycle state."""
         target_state = SkillState(state)
-        pkg = self.get_skill(skill_id)
+        pkg = self.get_skill(skill_id, active_only=False)
 
         if pkg.pinned and target_state in (SkillState.ARCHIVED, SkillState.STAGED):
             raise PinnedSkillError(
@@ -909,9 +945,10 @@ class SkillsRegistry:
         skill_id: str,
         scope_chain: Sequence[Scope | str] = (Scope.GLOBAL, Scope.PROJECT, Scope.AGENT),
         version: str | None = None,
+        active_only: bool = True,
     ) -> SkillPackage:
         """Return a SkillPackage with matching overlays applied non-destructively at read time."""
-        pkg = self.get_skill(skill_id, version=version)
+        pkg = self.get_skill(skill_id, version=version, active_only=active_only)
         overlays = self.get_overlays(skill_id)
         normalized_chain = [
             s.value if isinstance(s, Scope) else Scope(str(s)).value for s in scope_chain
@@ -974,35 +1011,62 @@ class SkillsRegistry:
             provenance=provenance,
         )
 
-    def get_skill(self, skill_id: str, version: str | None = None) -> SkillPackage:
-        """Fetch a specific version or the active (falling back to latest) version of a skill."""
+    def get_skill(
+        self,
+        skill_id: str,
+        version: str | None = None,
+        active_only: bool = True,
+    ) -> SkillPackage:
+        """Fetch a specific version or the active version of a skill.
+
+        When active_only=True (default), only ACTIVE skills are returned and
+        fallback to STAGED/ARCHIVED/STALE versions is disallowed.
+        """
         with self._connect() as conn:
             if version is not None:
-                row = conn.execute(
-                    "SELECT * FROM skill_versions WHERE skill_id = ? AND version = ?",
-                    (skill_id, version),
-                ).fetchone()
+                if active_only:
+                    row = conn.execute(
+                        "SELECT * FROM skill_versions WHERE skill_id = ? AND version = ? AND state = ?",
+                        (skill_id, version, SkillState.ACTIVE.value),
+                    ).fetchone()
+                else:
+                    row = conn.execute(
+                        "SELECT * FROM skill_versions WHERE skill_id = ? AND version = ?",
+                        (skill_id, version),
+                    ).fetchone()
             else:
-                row = conn.execute(
-                    """
-                    SELECT sv.*
-                    FROM active_versions av
-                    JOIN skill_versions sv
-                      ON sv.skill_id = av.skill_id AND sv.version = av.active_version
-                    WHERE av.skill_id = ?
-                    """,
-                    (skill_id,),
-                ).fetchone()
-                if row is None:
+                if active_only:
                     row = conn.execute(
                         """
-                        SELECT * FROM skill_versions
-                        WHERE skill_id = ?
-                        ORDER BY created_at DESC
-                        LIMIT 1
+                        SELECT sv.*
+                        FROM active_versions av
+                        JOIN skill_versions sv
+                          ON sv.skill_id = av.skill_id AND sv.version = av.active_version
+                        WHERE av.skill_id = ? AND sv.state = ?
+                        """,
+                        (skill_id, SkillState.ACTIVE.value),
+                    ).fetchone()
+                else:
+                    row = conn.execute(
+                        """
+                        SELECT sv.*
+                        FROM active_versions av
+                        JOIN skill_versions sv
+                          ON sv.skill_id = av.skill_id AND sv.version = av.active_version
+                        WHERE av.skill_id = ?
                         """,
                         (skill_id,),
                     ).fetchone()
+                    if row is None:
+                        row = conn.execute(
+                            """
+                            SELECT * FROM skill_versions
+                            WHERE skill_id = ?
+                            ORDER BY created_at DESC
+                            LIMIT 1
+                            """,
+                            (skill_id,),
+                        ).fetchone()
         if row is None:
             msg = f"Skill not found: {skill_id}" + (f"@{version}" if version else "")
             raise SkillNotFoundError(msg)
@@ -1019,7 +1083,7 @@ class SkillsRegistry:
             ]
         results: list[SkillPackage] = []
         for sid in skill_ids:
-            pkg = self.get_skill(sid)
+            pkg = self.get_skill(sid, active_only=False)
             if not include_archived and pkg.state == SkillState.ARCHIVED:
                 continue
             results.append(pkg)

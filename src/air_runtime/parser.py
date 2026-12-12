@@ -158,9 +158,16 @@ def parse_yaml_frontmatter(text: str) -> tuple[dict[str, Any], str]:
                 data[key] = "\n".join(block_lines)
             continue
 
-        # Inline list: [...]
-        if val_raw.startswith("[") and val_raw.endswith("]"):
-            data[key] = _split_inline_list(val_raw)
+        # Inline list: [...] or "[...]" / '[...]'
+        unquoted_list = _unquote(val_raw).strip()
+        if (val_raw.startswith("[") and val_raw.endswith("]")) or (
+            len(val_raw) >= 2
+            and val_raw[0] == val_raw[-1]
+            and val_raw[0] in ('"', "'")
+            and unquoted_list.startswith("[")
+            and unquoted_list.endswith("]")
+        ):
+            data[key] = _split_inline_list(unquoted_list)
             i += 1
             continue
 

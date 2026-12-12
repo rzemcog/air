@@ -151,7 +151,7 @@ class TestAutoSyncCore(unittest.TestCase):
             self.assertEqual(s1.new_staged, ["untrusted-skill"])
             self.assertEqual(s1.new_activated, [])
             self.assertIsNone(s1.index_sync)
-            self.assertEqual(core.registry.get_skill("untrusted-skill").state, SkillState.STAGED)
+            self.assertEqual(core.registry.get_skill("untrusted-skill", active_only=False).state, SkillState.STAGED)
 
             _write_skill(src, "trusted-skill", version="0.1.0", body="Activated immediately.")
             s2 = core.sync_from_source_dir(trust_new=True)
@@ -185,8 +185,8 @@ class TestAutoSyncCore(unittest.TestCase):
             summary = core.sync_from_source_dir()
             self.assertEqual(summary.updated_active, [])
             self.assertEqual(summary.new_activated, [])
-            self.assertEqual(core.registry.get_skill("archived-skill").state, SkillState.ARCHIVED)
-            self.assertEqual(core.registry.get_skill("stale-skill").state, SkillState.STALE)
+            self.assertEqual(core.registry.get_skill("archived-skill", active_only=False).state, SkillState.ARCHIVED)
+            self.assertEqual(core.registry.get_skill("stale-skill", active_only=False).state, SkillState.STALE)
 
 
 class TestAutoSyncMcpAndCli(unittest.TestCase):

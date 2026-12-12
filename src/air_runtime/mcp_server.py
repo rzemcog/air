@@ -243,7 +243,7 @@ class AIRMcpServer:
         allow_fts_fallback = bool(args.get("allow_fts_fallback", True))
 
         sync_summary = None
-        if self.core.source_skills_dir is not None:
+        if self.core.source_skills_dirs:
             sync_summary = self.core.sync_from_source_dir(trust_new=False, force=False)
 
         search_res, decision = self.core.search(
@@ -261,6 +261,9 @@ class AIRMcpServer:
                 "description": c.description,
                 "state": c.state.value,
                 "score": round(c.score, 6),
+                "dense_score": round(c.dense_score, 6) if c.dense_score is not None else None,
+                "lexical_rank": c.lexical_rank,
+                "dense_rank": c.dense_rank,
                 "matched_via": list(c.matched_via),
                 "domain_tags": list(c.domain_tags),
                 "content_hash": c.content_hash,
@@ -278,6 +281,13 @@ class AIRMcpServer:
                     "skill_id": decision.primary.skill_id,
                     "version": decision.primary.version,
                     "score": round(decision.primary.score, 6),
+                    "dense_score": (
+                        round(decision.primary.dense_score, 6)
+                        if decision.primary.dense_score is not None
+                        else None
+                    ),
+                    "lexical_rank": decision.primary.lexical_rank,
+                    "dense_rank": decision.primary.dense_rank,
                 }
                 if decision.primary is not None
                 else None
@@ -287,11 +297,17 @@ class AIRMcpServer:
                     "skill_id": s.skill_id,
                     "version": s.version,
                     "score": round(s.score, 6),
+                    "dense_score": (
+                        round(s.dense_score, 6) if s.dense_score is not None else None
+                    ),
+                    "lexical_rank": s.lexical_rank,
+                    "dense_rank": s.dense_rank,
                 }
                 for s in decision.supporting
             ],
             "candidates": candidates,
             "policy_blocks": list(decision.policy_blocks),
+            "rejection_reasons": list(decision.rejection_reasons),
             "escalation_skill": decision.escalation_skill,
             "escalation_reason": decision.escalation_reason,
         }
@@ -304,8 +320,11 @@ class AIRMcpServer:
                 "updated_active": list(sync_summary.updated_active),
                 "new_staged": list(sync_summary.new_staged),
                 "new_activated": list(sync_summary.new_activated),
+                "errors": list(sync_summary.errors),
                 "elapsed_ms": round(sync_summary.elapsed_ms, 2),
             }
+        if sync_summary is not None and sync_summary.errors:
+            response["auto_sync_errors"] = list(sync_summary.errors)
         return response
 
     def _tool_load_skill(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -395,6 +414,7 @@ class AIRMcpServer:
             if self.core.source_skills_dir is not None
             else None
         )
+        payload["source_skills_dirs"] = [str(p) for p in self.core.source_skills_dirs]
         return payload
 
     def serve_stdio(

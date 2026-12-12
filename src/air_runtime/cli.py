@@ -39,8 +39,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--source-dir",
+        action="append",
         default=None,
-        help="Optional source skills directory for lazy auto-sync and sync-dir",
+        help="Optional source skills directory for lazy auto-sync and sync-dir (repeatable)",
     )
     parser.add_argument(
         "--ollama-url",
@@ -158,12 +159,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     as_json = bool(getattr(args, "json_root", False) or getattr(args, "json_sub", False))
 
     use_embeddings = not bool(args.no_embeddings)
+    source_dirs = [Path(p) for p in args.source_dir] if args.source_dir else None
     core = AIRCore(
         workspace_dir=Path(args.root),
         ollama_url=args.ollama_url,
         ollama_model=args.ollama_model,
         use_embeddings=use_embeddings,
-        source_skills_dir=Path(args.source_dir) if args.source_dir else None,
+        source_skills_dirs=source_dirs,
     )
     registry = core.registry
 

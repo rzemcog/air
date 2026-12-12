@@ -7,10 +7,12 @@ import json
 import os
 import re
 import tempfile
+import time
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Iterator, Sequence
 
 from .models import TraceStage, utc_now_iso
 
@@ -150,7 +152,53 @@ class SessionStateStore:
 
     def _session_path(self, session_id: str) -> Path:
         safe = _sanitize_session_id(session_id)
-        return self.state_dir / f"{safe}.json"
+        digest = hashlib.sha256(session_id.encode("utf-8")).hexdigest()[:10]
+        return self.state_dir / f"{safe}_{digest}.json"
+
+    @contextmanager
+    def _session_lock(
+        self,
+        session_id: str,
+        timeout_sec: float = 5.0,
+        stale_sec: float = 30.0,
+    ) -> Iterator[None]:
+        """Lightweight cross-process lockfile around read-modify-write session updates."""
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        target = self._session_path(session_id)
+        lock_path = self.state_dir / f"{target.stem}.lock"
+        deadline = time.monotonic() + timeout_sec
+        acquired = False
+
+        while not acquired:
+            try:
+                fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                try:
+                    os.write(fd, f"{os.getpid()}\n".encode("ascii"))
+                finally:
+                    os.close(fd)
+                acquired = True
+            except FileExistsError:
+                try:
+                    st = lock_path.stat()
+                    if (time.time() - st.st_mtime) > stale_sec:
+                        try:
+                            lock_path.unlink()
+                        except FileNotFoundError:
+                            pass
+                        continue
+                except FileNotFoundError:
+                    continue
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"Timed out waiting for session lock: {lock_path}")
+                time.sleep(0.02)
+
+        try:
+            yield
+        finally:
+            try:
+                lock_path.unlink()
+            except FileNotFoundError:
+                pass
 
     def load(self, session_id: str) -> SessionState:
         """Load session state from disk, or return a fresh SessionState(generation=0)."""
@@ -208,53 +256,54 @@ class SessionStateStore:
         native_sources_seen: Sequence[dict[str, Any] | str] | None = None,
     ) -> SessionState:
         """Upsert loaded skills, directives, and native source fingerprints atomically."""
-        state = self.load(session_id)
-        by_id: dict[str, dict[str, Any]] = {
-            str(item["skill_id"]): dict(item)
-            for item in state.loaded_skills
-            if isinstance(item, dict) and "skill_id" in item
-        }
-        now = utc_now_iso()
-        for sk in loaded_skills:
-            if isinstance(sk, dict):
-                sid = str(sk["skill_id"])
-                ver = str(sk["version"])
-                chash = str(sk.get("content_hash") or "")
-                mods = list(sk.get("loaded_modules") or [])
-                loaded_at = str(sk.get("loaded_at") or now)
-            else:
-                sid = str(sk.skill_id)
-                ver = str(sk.version)
-                chash = str(sk.content_hash)
-                mods = [
-                    f"{m.relative_path}#{m.heading}" if hasattr(m, "relative_path") else str(m)
-                    for m in getattr(sk, "loaded_modules", [])
-                ]
-                loaded_at = now
-            by_id[sid] = {
-                "skill_id": sid,
-                "version": ver,
-                "content_hash": chash,
-                "loaded_modules": mods,
-                "loaded_at": loaded_at,
+        with self._session_lock(session_id):
+            state = self.load(session_id)
+            by_id: dict[str, dict[str, Any]] = {
+                str(item["skill_id"]): dict(item)
+                for item in state.loaded_skills
+                if isinstance(item, dict) and "skill_id" in item
             }
+            now = utc_now_iso()
+            for sk in loaded_skills:
+                if isinstance(sk, dict):
+                    sid = str(sk["skill_id"])
+                    ver = str(sk["version"])
+                    chash = str(sk.get("content_hash") or "")
+                    mods = list(sk.get("loaded_modules") or [])
+                    loaded_at = str(sk.get("loaded_at") or now)
+                else:
+                    sid = str(sk.skill_id)
+                    ver = str(sk.version)
+                    chash = str(sk.content_hash)
+                    mods = [
+                        f"{m.relative_path}#{m.heading}" if hasattr(m, "relative_path") else str(m)
+                        for m in getattr(sk, "loaded_modules", [])
+                    ]
+                    loaded_at = now
+                by_id[sid] = {
+                    "skill_id": sid,
+                    "version": ver,
+                    "content_hash": chash,
+                    "loaded_modules": mods,
+                    "loaded_at": loaded_at,
+                }
 
-        state.loaded_skills = list(by_id.values())
+            state.loaded_skills = list(by_id.values())
 
-        if directives is not None:
-            state.directives = [dict(d) for d in directives]
+            if directives is not None:
+                state.directives = [dict(d) for d in directives]
 
-        if native_sources_seen is not None:
-            seen_by_fp: dict[tuple[str, str], dict[str, Any]] = {
-                (str(x["source_id"]), str(x["sha256"])): x
-                for x in state.native_sources_seen
-            }
-            for raw_entry in native_sources_seen:
-                fp = _normalize_native_fingerprint(raw_entry)
-                seen_by_fp[(fp["source_id"], fp["sha256"])] = fp
-            state.native_sources_seen = list(seen_by_fp.values())
+            if native_sources_seen is not None:
+                seen_by_fp: dict[tuple[str, str], dict[str, Any]] = {
+                    (str(x["source_id"]), str(x["sha256"])): x
+                    for x in state.native_sources_seen
+                }
+                for raw_entry in native_sources_seen:
+                    fp = _normalize_native_fingerprint(raw_entry)
+                    seen_by_fp[(fp["source_id"], fp["sha256"])] = fp
+                state.native_sources_seen = list(seen_by_fp.values())
 
-        return self.save(state)
+            return self.save(state)
 
     def set_directives(
         self,
@@ -262,9 +311,10 @@ class SessionStateStore:
         directives: Sequence[dict[str, Any]],
     ) -> SessionState:
         """Persist active directives separately from GPA/catalog cache (ADR-011)."""
-        state = self.load(session_id)
-        state.directives = [dict(d) for d in directives]
-        return self.save(state)
+        with self._session_lock(session_id):
+            state = self.load(session_id)
+            state.directives = [dict(d) for d in directives]
+            return self.save(state)
 
     def record_native_source(
         self,
@@ -281,28 +331,29 @@ class SessionStateStore:
 
     def record_compaction_and_recover(self, session_id: str) -> RecoveryPlan:
         """Increment compaction_count & generation, returning a compact RecoveryPlan."""
-        state = self.load(session_id)
-        state.compaction_count = int(state.compaction_count) + 1
-        saved = self.save(state)
+        with self._session_lock(session_id):
+            state = self.load(session_id)
+            state.compaction_count = int(state.compaction_count) + 1
+            saved = self.save(state)
 
-        skills_to_reexpose = [
-            {
-                "skill_id": str(s["skill_id"]),
-                "version": str(s["version"]),
-                "content_hash": str(s.get("content_hash") or ""),
-                "loaded_modules": list(s.get("loaded_modules") or []),
-            }
-            for s in saved.loaded_skills
-        ]
-        return RecoveryPlan(
-            session_id=saved.session_id,
-            generation=saved.generation,
-            compaction_count=saved.compaction_count,
-            recovered_at=saved.updated_at,
-            skills_to_reexpose=skills_to_reexpose,
-            directives=list(saved.directives),
-            native_sources_seen=list(saved.native_sources_seen),
-        )
+            skills_to_reexpose = [
+                {
+                    "skill_id": str(s["skill_id"]),
+                    "version": str(s["version"]),
+                    "content_hash": str(s.get("content_hash") or ""),
+                    "loaded_modules": list(s.get("loaded_modules") or []),
+                }
+                for s in saved.loaded_skills
+            ]
+            return RecoveryPlan(
+                session_id=saved.session_id,
+                generation=saved.generation,
+                compaction_count=saved.compaction_count,
+                recovered_at=saved.updated_at,
+                skills_to_reexpose=skills_to_reexpose,
+                directives=list(saved.directives),
+                native_sources_seen=list(saved.native_sources_seen),
+            )
 
 
 class TraceLogger:

@@ -215,19 +215,43 @@ class CodexDesktopAdapter(BaseHostAdapter):
         self,
         python_exe: str | Path,
         workspace_dir: str | Path,
+        source_dir: str | Path | None = None,
+        pythonpath: str | Path | None = None,
     ) -> str:
         """Generate read-only TOML [mcp_servers.air_skills] snippet for Codex config.toml."""
         py = _toml_escape(python_exe)
         ws = _toml_escape(workspace_dir)
+        effective_source = (
+            Path(source_dir)
+            if source_dir is not None
+            else (Path.home() / ".agents" / "skills")
+        )
+        src = _toml_escape(effective_source)
+        effective_pypath = (
+            Path(pythonpath)
+            if pythonpath is not None
+            else Path(__file__).resolve().parents[2]
+        )
+        pypath = _toml_escape(effective_pypath)
         return (
             "[mcp_servers.air_skills]\n"
             f'command = "{py}"\n'
-            f'args = ["-m", "air_runtime.mcp_server", "--workspace", "{ws}"]\n'
+            f'args = ["-m", "air_runtime", "--root", "{ws}", "--source-dir", "{src}", "mcp-serve"]\n\n'
+            "[mcp_servers.air_skills.env]\n"
+            f'PYTHONPATH = "{pypath}"\n'
+            'PYTHONUTF8 = "1"\n'
         )
 
     def generate_config_snippet(
         self,
         python_exe: str | Path,
         workspace_dir: str | Path,
+        source_dir: str | Path | None = None,
+        pythonpath: str | Path | None = None,
     ) -> str:
-        return self.generate_mcp_config(python_exe=python_exe, workspace_dir=workspace_dir)
+        return self.generate_mcp_config(
+            python_exe=python_exe,
+            workspace_dir=workspace_dir,
+            source_dir=source_dir,
+            pythonpath=pythonpath,
+        )

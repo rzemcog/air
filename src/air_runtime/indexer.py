@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -268,9 +269,9 @@ class SkillIndex:
         active_packages: dict[str, tuple[SkillPackage, str, str, list[str]]] = {}
 
         for pkg in all_packages:
-            effective = registry.get_effective_skill(pkg.skill_id)
+            effective = registry.get_effective_skill(pkg.skill_id, active_only=False)
             overlay_disabled = bool(effective.provenance.get("overlay_disabled", False))
-            if effective.state == SkillState.ARCHIVED or overlay_disabled:
+            if effective.state not in (SkillState.ACTIVE, SkillState.STALE) or overlay_disabled:
                 continue
             aliases_str = " | ".join(effective.aliases_ru_en)
             ref_headings = " | ".join(m.heading for m in effective.modules if m.heading)
@@ -412,39 +413,45 @@ class SkillIndex:
                 }
                 need_embed: list[tuple[str, str, str]] = []
                 for sid, (effective, _, ref_headings, _) in active_packages.items():
+                    embed_text = _build_embed_text(effective, ref_headings)
+                    embed_hash = hashlib.sha256(embed_text.encode("utf-8")).hexdigest()
                     vrow = vec_rows.get(sid)
                     if (
                         vrow is None
-                        or vrow["content_hash"] != effective.content_hash
+                        or vrow["content_hash"] != embed_hash
                         or vrow["embedding_model"] != target_model
                     ):
-                        need_embed.append(
-                            (sid, effective.content_hash, _build_embed_text(effective, ref_headings))
-                        )
+                        need_embed.append((sid, embed_hash, embed_text))
 
                 if not need_embed:
                     embedding_status = "ok"
                     self._set_meta(conn, "embedding_model", target_model)
                 else:
+                    # Clear stale vectors before re-embedding so failed re-embeds never serve stale embeddings
+                    for sid, _, _ in need_embed:
+                        conn.execute("DELETE FROM skill_vectors WHERE skill_id = ?", (sid,))
                     try:
-                        texts = [item[2] for item in need_embed]
-                        embed_res = self.embed_client.embed(texts)
                         actual_model = target_model
-                        for (sid, chash, _), vec in zip(need_embed, embed_res.vectors):
-                            conn.execute(
-                                """
-                                INSERT INTO skill_vectors (
-                                    skill_id, content_hash, embedding_model, dim, vector_blob
-                                ) VALUES (?, ?, ?, ?, ?)
-                                ON CONFLICT(skill_id) DO UPDATE SET
-                                    content_hash = excluded.content_hash,
-                                    embedding_model = excluded.embedding_model,
-                                    dim = excluded.dim,
-                                    vector_blob = excluded.vector_blob
-                                """,
-                                (sid, chash, actual_model, len(vec), pack_vector(vec)),
-                            )
-                            reembedded += 1
+                        batch_size = 25
+                        for start in range(0, len(need_embed), batch_size):
+                            batch = need_embed[start : start + batch_size]
+                            texts = [item[2] for item in batch]
+                            embed_res = self.embed_client.embed(texts)
+                            for (sid, ehash, _), vec in zip(batch, embed_res.vectors):
+                                conn.execute(
+                                    """
+                                    INSERT INTO skill_vectors (
+                                        skill_id, content_hash, embedding_model, dim, vector_blob
+                                    ) VALUES (?, ?, ?, ?, ?)
+                                    ON CONFLICT(skill_id) DO UPDATE SET
+                                        content_hash = excluded.content_hash,
+                                        embedding_model = excluded.embedding_model,
+                                        dim = excluded.dim,
+                                        vector_blob = excluded.vector_blob
+                                    """,
+                                    (sid, ehash, actual_model, len(vec), pack_vector(vec)),
+                                )
+                                reembedded += 1
                         self._set_meta(conn, "embedding_model", actual_model)
                         embedding_status = "ok"
                     except EmbeddingUnavailableError as exc:
@@ -583,6 +590,9 @@ class SkillIndex:
                         scored_dense.sort(key=lambda item: item[1], reverse=True)
                         for idx, (sid, sim) in enumerate(scored_dense, start=1):
                             dense_ranks[sid] = (idx, sim)
+                        if not scored_dense:
+                            status = "degraded_fts_only"
+                            error_detail = "No dense vectors available for target embedding model"
                     except EmbeddingUnavailableError as exc:
                         if not allow_fts_fallback:
                             latency = (time.perf_counter() - t0) * 1000.0
@@ -658,6 +668,9 @@ class SkillIndex:
                 rrf_score += 1.0 / (_RRF_K + dense_info[0])
                 if dense_info[1] >= 0.50:
                     rrf_score += (dense_info[1] - 0.50) * 0.15
+                elif dense_info[1] < 0.45 and not is_exact:
+                    # Penalize low-dense lexical-only noise so strong dense matches are not buried
+                    rrf_score *= 0.30
                 matched_via.append("dense")
 
             if is_exact:

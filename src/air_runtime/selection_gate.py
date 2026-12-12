@@ -64,6 +64,7 @@ class SelectionDecision:
     supporting: list[SearchCandidate] = field(default_factory=list)
     selected: list[SearchCandidate] = field(default_factory=list)
     rejected: list[dict[str, Any]] = field(default_factory=list)
+    rejection_reasons: list[dict[str, Any]] = field(default_factory=list)
     suppressed_duplicates: list[dict[str, Any]] = field(default_factory=list)
     policy_blocks: list[dict[str, Any]] = field(default_factory=list)
     escalation_skill: str | None = None
@@ -86,12 +87,16 @@ class SelectionGate:
         self.max_supporting = int(max_supporting)
 
     def _fetch_pkg(
-        self, registry: SkillsRegistry | None, skill_id: str, version: str | None = None
+        self,
+        registry: SkillsRegistry | None,
+        skill_id: str,
+        version: str | None = None,
+        active_only: bool = True,
     ) -> SkillPackage | None:
         if registry is None:
             return None
         try:
-            return registry.get_skill(skill_id, version=version)
+            return registry.get_skill(skill_id, version=version, active_only=active_only)
         except SkillNotFoundError:
             return None
 
@@ -143,6 +148,9 @@ class SelectionGate:
                     detail=f"score={cand.score:.5f} via={','.join(cand.matched_via)}",
                     metadata={
                         "score": round(cand.score, 6),
+                        "dense_score": round(cand.dense_score, 6) if cand.dense_score is not None else None,
+                        "lexical_rank": cand.lexical_rank,
+                        "dense_rank": cand.dense_rank,
                         "exact_match": cand.exact_match,
                         "matched_via": list(cand.matched_via),
                     },
@@ -154,10 +162,26 @@ class SelectionGate:
         rejected: list[dict[str, Any]] = []
         suppressed_duplicates: list[dict[str, Any]] = []
 
-        # 1. Policy > Skill check on all candidates
+        def _reject_entry(cand: SearchCandidate, reason: str) -> dict[str, Any]:
+            return {
+                "skill_id": cand.skill_id,
+                "reason": reason,
+                "score": round(cand.score, 6),
+                "dense_score": round(cand.dense_score, 6) if cand.dense_score is not None else None,
+                "lexical_rank": cand.lexical_rank,
+                "dense_rank": cand.dense_rank,
+            }
+
+        # 1. Policy > Skill and lifecycle eligibility check on all candidates
         surviving: list[tuple[SearchCandidate, SkillPackage | None, bool]] = []
+        matched_require_rule_ids: set[str] = set()
         for cand in search_result.candidates:
-            pkg = self._fetch_pkg(registry, cand.skill_id, cand.version)
+            pkg = self._fetch_pkg(registry, cand.skill_id, cand.version, active_only=False)
+            effective_state = pkg.state if pkg is not None else cand.state
+            if cand.state != SkillState.ACTIVE or effective_state != SkillState.ACTIVE:
+                rejected.append(_reject_entry(cand, f"ineligible_state:{effective_state.value}"))
+                continue
+
             forbid_rules: list[PolicyRule] = []
             require_rules: list[PolicyRule] = []
             prefer_rules: list[PolicyRule] = []
@@ -170,6 +194,7 @@ class SelectionGate:
                     forbid_rules.append(rule)
                 elif mod == PolicyModality.REQUIRE.value:
                     require_rules.append(rule)
+                    matched_require_rule_ids.add(rule.rule_id)
                 elif mod == PolicyModality.PREFER.value:
                     prefer_rules.append(rule)
 
@@ -195,6 +220,7 @@ class SelectionGate:
                     return SelectionDecision(
                         outcome=SelectionOutcome.BLOCKED_NATIVE_CONFLICT,
                         rejected=rejected,
+                        rejection_reasons=list(rejected),
                         policy_blocks=policy_blocks,
                         escalation_reason=reason,
                         degraded_mode=degraded_mode,
@@ -203,6 +229,7 @@ class SelectionGate:
                 return SelectionDecision(
                     outcome=SelectionOutcome.BLOCKED_RESOLUTION,
                     rejected=rejected,
+                    rejection_reasons=list(rejected),
                     policy_blocks=policy_blocks,
                     escalation_skill="instruction-conflict-resolution",
                     escalation_reason=reason,
@@ -221,12 +248,7 @@ class SelectionGate:
                         "reason": rule.reason,
                     }
                 )
-                rejected.append(
-                    {
-                        "skill_id": cand.skill_id,
-                        "reason": f"policy_forbid:{rule.rule_id}:{rule.reason}",
-                    }
-                )
+                rejected.append(_reject_entry(cand, f"policy_forbid:{rule.rule_id}:{rule.reason}"))
                 continue
 
             # Profile out-of-profile check when allow_out_of_profile=False
@@ -239,16 +261,97 @@ class SelectionGate:
                 and not cand.exact_match
                 and not require_rules
             ):
-                rejected.append(
-                    {
-                        "skill_id": cand.skill_id,
-                        "reason": "out_of_profile_disallowed",
-                    }
-                )
+                rejected.append(_reject_entry(cand, "out_of_profile_disallowed"))
                 continue
 
             is_preferred = bool(prefer_rules) or bool(require_rules)
             surviving.append((cand, pkg, is_preferred))
+
+        # 1b. Enforce REQUIRE policy rules even if the required skill was NOT in top-K results
+        for rule in active_policies:
+            if _modality_value(rule.modality) != PolicyModality.REQUIRE.value:
+                continue
+            if rule.rule_id in matched_require_rule_ids:
+                continue
+
+            pat = rule.target_pattern.strip().lower()
+            req_pkg: SkillPackage | None = None
+            if registry is not None and pat:
+                direct = self._fetch_pkg(registry, rule.target_pattern.strip(), active_only=True)
+                if direct is not None and direct.state == SkillState.ACTIVE:
+                    req_pkg = direct
+                else:
+                    for p in registry.list_skills(include_archived=False):
+                        if p.state != SkillState.ACTIVE:
+                            continue
+                        if fnmatch.fnmatchcase(p.skill_id.lower(), pat) or fnmatch.fnmatchcase(
+                            p.name.lower(), pat
+                        ):
+                            req_pkg = p
+                            break
+
+            if req_pkg is None:
+                reason = f"Required skill missing or inactive for policy {rule.rule_id}: {rule.target_pattern}"
+                policy_blocks.append(
+                    {
+                        "skill_id": rule.target_pattern,
+                        "rule_id": rule.rule_id,
+                        "modality": PolicyModality.REQUIRE.value,
+                        "reason": reason,
+                    }
+                )
+                return SelectionDecision(
+                    outcome=SelectionOutcome.BLOCKED_RESOLUTION,
+                    rejected=rejected,
+                    rejection_reasons=list(rejected),
+                    policy_blocks=policy_blocks,
+                    escalation_skill="instruction-conflict-resolution",
+                    escalation_reason=reason,
+                    degraded_mode=degraded_mode,
+                    trace_events=trace_events,
+                )
+
+            synth_cand = SearchCandidate(
+                skill_id=req_pkg.skill_id,
+                version=req_pkg.version,
+                name=req_pkg.name,
+                description=req_pkg.description,
+                state=req_pkg.state,
+                score=1.0,
+                matched_via=["policy_require"],
+                content_hash=req_pkg.content_hash,
+            )
+            forbid_hit = [
+                r
+                for r in active_policies
+                if _modality_value(r.modality) == PolicyModality.FORBID.value
+                and _rule_matches_candidate(r, synth_cand)
+            ]
+            if forbid_hit:
+                reason = (
+                    f"Conflicting policy rules for {req_pkg.skill_id}: "
+                    f"require({rule.rule_id}) vs forbid({forbid_hit[0].rule_id})"
+                )
+                policy_blocks.append(
+                    {
+                        "skill_id": req_pkg.skill_id,
+                        "rule_id": forbid_hit[0].rule_id,
+                        "modality": "conflict",
+                        "reason": reason,
+                    }
+                )
+                return SelectionDecision(
+                    outcome=SelectionOutcome.BLOCKED_RESOLUTION,
+                    rejected=rejected,
+                    rejection_reasons=list(rejected),
+                    policy_blocks=policy_blocks,
+                    escalation_skill="instruction-conflict-resolution",
+                    escalation_reason=reason,
+                    degraded_mode=degraded_mode,
+                    trace_events=trace_events,
+                )
+
+            surviving.append((synth_cand, req_pkg, True))
 
         if not surviving:
             trace_events.append(
@@ -263,6 +366,7 @@ class SelectionGate:
             return SelectionDecision(
                 outcome=SelectionOutcome.NO_SKILL_NEEDED,
                 rejected=rejected,
+                rejection_reasons=list(rejected),
                 policy_blocks=policy_blocks,
                 degraded_mode=degraded_mode,
                 trace_events=trace_events,
@@ -331,37 +435,47 @@ class SelectionGate:
                 seen_dup_keys[dup_key] = new_idx
             deduped.append((cand, pkg, is_pref))
 
-        # 4. Calibrated abstain threshold
-        top_cand, top_pkg, top_pref = deduped[0]
-        if not top_cand.exact_match and not top_pref:
-            below_rrf = top_cand.score < threshold
-            weak_dense = (
-                top_cand.dense_score is not None
-                and top_cand.dense_score < self.min_dense_similarity
-            )
-            if below_rrf or weak_dense:
-                trace_events.append(
-                    TraceEvent(
-                        trace_id=uuid.uuid4().hex,
-                        stage=TraceStage.SELECTED,
-                        skill_id="*",
-                        outcome=SelectionOutcome.NO_SKILL_NEEDED,
-                        detail=(
-                            f"Abstained: top={top_cand.skill_id} score={top_cand.score:.5f} "
-                            f"dense={top_cand.dense_score}"
-                        ),
-                    )
+        # 4. Calibrated per-candidate confidence filtering (never abort list on weak rank #1)
+        eligible: list[tuple[SearchCandidate, SkillPackage | None, bool]] = []
+        for cand, pkg, is_pref in deduped:
+            if not cand.exact_match and not is_pref:
+                below_rrf = cand.score < threshold
+                weak_dense = (
+                    cand.dense_score is not None
+                    and cand.dense_score < self.min_dense_similarity
                 )
-                return SelectionDecision(
+                if below_rrf or weak_dense:
+                    reason = "below_dense_threshold" if weak_dense else "below_rrf_threshold"
+                    rejected.append(_reject_entry(cand, reason))
+                    continue
+            eligible.append((cand, pkg, is_pref))
+
+        if not eligible:
+            top_cand = deduped[0][0]
+            trace_events.append(
+                TraceEvent(
+                    trace_id=uuid.uuid4().hex,
+                    stage=TraceStage.SELECTED,
+                    skill_id="*",
                     outcome=SelectionOutcome.NO_SKILL_NEEDED,
-                    rejected=rejected,
-                    suppressed_duplicates=suppressed_duplicates,
-                    policy_blocks=policy_blocks,
-                    degraded_mode=degraded_mode,
-                    trace_events=trace_events,
+                    detail=(
+                        f"Abstained: top={top_cand.skill_id} score={top_cand.score:.5f} "
+                        f"dense={top_cand.dense_score}"
+                    ),
                 )
+            )
+            return SelectionDecision(
+                outcome=SelectionOutcome.NO_SKILL_NEEDED,
+                rejected=rejected,
+                rejection_reasons=list(rejected),
+                suppressed_duplicates=suppressed_duplicates,
+                policy_blocks=policy_blocks,
+                degraded_mode=degraded_mode,
+                trace_events=trace_events,
+            )
 
         # 5. Budget: 1 primary + 0..2 supporting (respecting dependencies & conflicts)
+        top_cand, top_pkg, top_pref = eligible[0]
         primary = top_cand
         selected_pkgs: list[tuple[SearchCandidate, SkillPackage | None]] = [(primary, top_pkg)]
         supporting: list[SearchCandidate] = []
@@ -378,7 +492,7 @@ class SelectionGate:
 
         # Pull in required dependencies of primary first
         if top_pkg is not None and top_pkg.dependencies:
-            cand_by_id = {c.skill_id: (c, p) for c, p, _ in deduped[1:]}
+            cand_by_id = {c.skill_id: (c, p) for c, p, _ in eligible[1:]}
             for dep_id in top_pkg.dependencies:
                 if len(supporting) >= self.max_supporting:
                     break
@@ -402,8 +516,8 @@ class SelectionGate:
                 if dep_id in cand_by_id:
                     dc, dp = cand_by_id[dep_id]
                 else:
-                    dp = self._fetch_pkg(registry, dep_id)
-                    if dp is None or dp.state == SkillState.ARCHIVED:
+                    dp = self._fetch_pkg(registry, dep_id, active_only=True)
+                    if dp is None or dp.state != SkillState.ACTIVE:
                         continue
                     dc = SearchCandidate(
                         skill_id=dp.skill_id,
@@ -416,30 +530,22 @@ class SelectionGate:
                         content_hash=dp.content_hash,
                     )
                 if _conflicts_with_selected(dc.skill_id, dp):
-                    rejected.append({"skill_id": dc.skill_id, "reason": "conflict_with_selected"})
+                    rejected.append(_reject_entry(dc, "conflict_with_selected"))
                     continue
                 supporting.append(dc)
                 selected_pkgs.append((dc, dp))
                 selected_ids.add(dc.skill_id)
 
         # Fill remaining supporting slots (up to max_supporting) from surviving candidates
-        for cand, pkg, is_pref in deduped[1:]:
+        for cand, pkg, is_pref in eligible[1:]:
             if cand.skill_id in selected_ids:
                 continue
             if len(supporting) >= self.max_supporting:
-                rejected.append({"skill_id": cand.skill_id, "reason": "budget_exceeded"})
+                rejected.append(_reject_entry(cand, "budget_exceeded"))
                 continue
             if _conflicts_with_selected(cand.skill_id, pkg):
-                rejected.append({"skill_id": cand.skill_id, "reason": "conflict_with_selected"})
+                rejected.append(_reject_entry(cand, "conflict_with_selected"))
                 continue
-            # Only include supporting if it actually passes relevance or is policy-preferred
-            if not is_pref and not cand.exact_match:
-                if cand.score < threshold or (
-                    cand.dense_score is not None
-                    and cand.dense_score < self.min_dense_similarity
-                ):
-                    rejected.append({"skill_id": cand.skill_id, "reason": "below_supporting_threshold"})
-                    continue
             supporting.append(cand)
             selected_pkgs.append((cand, pkg))
             selected_ids.add(cand.skill_id)
@@ -465,6 +571,7 @@ class SelectionGate:
             supporting=supporting,
             selected=selected,
             rejected=rejected,
+            rejection_reasons=list(rejected),
             suppressed_duplicates=suppressed_duplicates,
             policy_blocks=policy_blocks,
             degraded_mode=degraded_mode,

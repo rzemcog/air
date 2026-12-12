@@ -91,7 +91,7 @@ class TestSessionStateAndTrace(unittest.TestCase):
             leftover_tmp = list((Path(tmp) / "sessions").glob("*.tmp"))
             self.assertEqual(leftover_tmp, [])
 
-            raw_json = (Path(tmp) / "sessions" / "sess-1.json").read_text(encoding="utf-8")
+            raw_json = store._session_path("sess-1").read_text(encoding="utf-8")
             self.assertNotIn("DO_NOT_STORE_NATIVE_BODY_TEXT", raw_json)
 
             plan = store.record_compaction_and_recover("sess-1")

@@ -168,7 +168,7 @@ class TestSkillsRegistry(unittest.TestCase):
             # Staged import by default
             res_v1 = registry.import_skill(upstream, version="1.0.0")
             self.assertEqual(res_v1["target_state"], "staged")
-            v1_pkg = registry.get_skill("sample-skill", version="1.0.0")
+            v1_pkg = registry.get_skill("sample-skill", version="1.0.0", active_only=False)
             self.assertEqual(v1_pkg.state, SkillState.STAGED)
 
             snap_v1 = Path(res_v1["snapshot_path"])
@@ -281,7 +281,7 @@ class TestSkillsRegistry(unittest.TestCase):
 
             # Real lifecycle transitions: active -> stale -> archived
             registry.set_lifecycle_state("sample-skill", SkillState.STALE)
-            self.assertEqual(registry.get_skill("sample-skill").state, SkillState.STALE)
+            self.assertEqual(registry.get_skill("sample-skill", active_only=False).state, SkillState.STALE)
 
             registry.set_lifecycle_state("sample-skill", SkillState.ARCHIVED)
             self.assertEqual(registry.list_skills(include_archived=False), [])
