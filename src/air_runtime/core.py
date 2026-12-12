@@ -238,6 +238,7 @@ class AIRCore:
         require_security_scan: bool = False,
         native_sources: Mapping[str, str] | Sequence[str] = (),
         trust_profile: TrustProfileKind | str = TrustProfileKind.TRUSTED_LOCAL,
+        embed_modules: bool | None = None,
     ) -> None:
         self.workspace_dir = Path(workspace_dir).resolve()
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
@@ -252,6 +253,7 @@ class AIRCore:
             raw_dirs.extend(source_skills_dirs)
         if source_skills_dir is not None:
             raw_dirs.append(source_skills_dir)
+        cfg_embed_modules = False
         roots_cfg_path = self.workspace_dir / "source_roots.json"
         if roots_cfg_path.is_file():
             try:
@@ -261,6 +263,8 @@ class AIRCore:
                     for cfg_item in cfg_dirs:
                         if isinstance(cfg_item, str) and cfg_item.strip():
                             raw_dirs.append(cfg_item.strip())
+                if isinstance(cfg_data, dict) and "embed_modules" in cfg_data:
+                    cfg_embed_modules = bool(cfg_data.get("embed_modules"))
             except (OSError, ValueError):
                 pass
         for item in raw_dirs:
@@ -271,6 +275,9 @@ class AIRCore:
 
         self.source_skills_dirs: list[Path] = resolved_dirs
         self.source_skills_dir: Path | None = resolved_dirs[0] if resolved_dirs else None
+        self.embed_modules: bool = (
+            cfg_embed_modules if embed_modules is None else bool(embed_modules)
+        )
         self.auto_sync_interval_sec = float(auto_sync_interval_sec)
         self.run_security_scan = bool(run_security_scan)
         self.require_security_scan = bool(require_security_scan)
@@ -306,10 +313,19 @@ class AIRCore:
         self.trace_logger = TraceLogger(self.workspace_dir / "trace.jsonl")
         self.policies: list[PolicyRule] = list(policies)
 
-    def sync(self, use_embeddings: bool | None = None) -> SyncReport:
+    def sync(
+        self,
+        use_embeddings: bool | None = None,
+        embed_modules: bool | None = None,
+    ) -> SyncReport:
         """Incrementally synchronize the search index from SkillsRegistry."""
         embed_flag = self.use_embeddings if use_embeddings is None else bool(use_embeddings)
-        return self.index.sync_from_registry(self.registry, use_embeddings=embed_flag)
+        mod_embed_flag = self.embed_modules if embed_modules is None else bool(embed_modules)
+        return self.index.sync_from_registry(
+            self.registry,
+            use_embeddings=embed_flag,
+            embed_modules=mod_embed_flag,
+        )
 
     @staticmethod
     def _stat_skill_dir(skill_dir: Path) -> tuple[tuple[str, int, int], ...]:
@@ -351,6 +367,7 @@ class AIRCore:
         force: bool = False,
         dry_run: bool = False,
         use_embeddings: bool | None = None,
+        embed_modules: bool | None = None,
         run_security_scan: bool | None = None,
     ) -> DirSyncSummary:
         """Lazily scan configured source skills directories and sync changed/new skills."""
@@ -602,7 +619,10 @@ class AIRCore:
 
         index_sync: SyncReport | None = None
         if (updated_active or new_activated or staled_missing) and not dry_run:
-            index_sync = self.sync(use_embeddings=use_embeddings)
+            index_sync = self.sync(
+                use_embeddings=use_embeddings,
+                embed_modules=embed_modules,
+            )
 
         return DirSyncSummary(
             checked_dirs=checked_dirs,
@@ -627,17 +647,28 @@ class AIRCore:
         allow_fts_fallback: bool = True,
         use_embeddings: bool | None = None,
         sync_if_needed: bool = True,
+        enable_module_retrieval: bool | None = None,
     ) -> tuple[SearchResult, SelectionDecision]:
         """Sync index if needed, search full-body index, and evaluate SelectionGate."""
         embed_flag = self.use_embeddings if use_embeddings is None else bool(use_embeddings)
         if sync_if_needed:
-            self.index.sync_from_registry(self.registry, use_embeddings=embed_flag)
+            self.index.sync_from_registry(
+                self.registry,
+                use_embeddings=embed_flag,
+                embed_modules=self.embed_modules,
+            )
+        mod_retrieval_flag = (
+            self.index.has_any_module_vectors()
+            if enable_module_retrieval is None
+            else bool(enable_module_retrieval)
+        )
         search_result = self.index.search(
             query=query,
             top_k=top_k,
             profile=profile,
             use_embeddings=embed_flag,
             allow_fts_fallback=allow_fts_fallback,
+            enable_module_retrieval=mod_retrieval_flag,
         )
         active_policies = self.policies if policies is None else list(policies)
         decision = self.gate.select(
@@ -680,6 +711,7 @@ class AIRCore:
         max_ref_modules: int = 2,
         dry_run: bool = False,
         top_k: int = 10,
+        enable_module_retrieval: bool | None = None,
     ) -> RuntimeTurnResult:
         """Execute full AIR turn: sync -> search -> select -> load -> persist session -> trace."""
         if not dry_run:
@@ -698,6 +730,7 @@ class AIRCore:
             policies=policies,
             allow_fts_fallback=allow_fts_fallback,
             sync_if_needed=True,
+            enable_module_retrieval=enable_module_retrieval,
         )
 
         load_result: LoadResult | None = None

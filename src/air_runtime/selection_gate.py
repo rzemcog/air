@@ -40,6 +40,11 @@ def _source_type_value(source_type: PolicySourceType | str) -> str:
     return source_type.value if isinstance(source_type, PolicySourceType) else str(source_type).lower()
 
 
+def _effective_dense_score(cand: SearchCandidate) -> float | None:
+    scores = [c for c in (cand.dense_score, cand.best_module_dense_score) if c is not None]
+    return max(scores) if scores else None
+
+
 def _rule_matches_candidate(rule: PolicyRule, candidate: SearchCandidate) -> bool:
     pat = rule.target_pattern.strip().lower()
     if not pat:
@@ -156,6 +161,7 @@ class SelectionGate:
 
         trace_events: list[TraceEvent] = []
         for cand in search_result.candidates:
+            eff_dense = _effective_dense_score(cand)
             trace_events.append(
                 TraceEvent(
                     trace_id=uuid.uuid4().hex,
@@ -166,6 +172,14 @@ class SelectionGate:
                     metadata={
                         "score": round(cand.score, 6),
                         "dense_score": round(cand.dense_score, 6) if cand.dense_score is not None else None,
+                        "best_module_dense_score": (
+                            round(cand.best_module_dense_score, 6)
+                            if cand.best_module_dense_score is not None
+                            else None
+                        ),
+                        "effective_dense_score": (
+                            round(eff_dense, 6) if eff_dense is not None else None
+                        ),
                         "lexical_rank": cand.lexical_rank,
                         "dense_rank": cand.dense_rank,
                         "exact_match": cand.exact_match,
@@ -180,11 +194,20 @@ class SelectionGate:
         suppressed_duplicates: list[dict[str, Any]] = []
 
         def _reject_entry(cand: SearchCandidate, reason: str) -> dict[str, Any]:
+            eff_dense = _effective_dense_score(cand)
             return {
                 "skill_id": cand.skill_id,
                 "reason": reason,
                 "score": round(cand.score, 6),
                 "dense_score": round(cand.dense_score, 6) if cand.dense_score is not None else None,
+                "best_module_dense_score": (
+                    round(cand.best_module_dense_score, 6)
+                    if cand.best_module_dense_score is not None
+                    else None
+                ),
+                "effective_dense_score": (
+                    round(eff_dense, 6) if eff_dense is not None else None
+                ),
                 "lexical_rank": cand.lexical_rank,
                 "dense_rank": cand.dense_rank,
             }
@@ -486,9 +509,10 @@ class SelectionGate:
         for cand, pkg, is_req, is_pref in deduped:
             if not cand.exact_match and not is_req and not is_pref:
                 below_rrf = cand.score < threshold
+                eff_dense = _effective_dense_score(cand)
                 weak_dense = (
-                    cand.dense_score is not None
-                    and cand.dense_score < self.min_dense_similarity
+                    eff_dense is not None
+                    and eff_dense < self.min_dense_similarity
                 )
                 if below_rrf or weak_dense:
                     reason = "below_dense_threshold" if weak_dense else "below_rrf_threshold"
@@ -506,7 +530,8 @@ class SelectionGate:
                     outcome=SelectionOutcome.NO_SKILL_NEEDED,
                     detail=(
                         f"Abstained: top={top_cand.skill_id} score={top_cand.score:.5f} "
-                        f"dense={top_cand.dense_score}"
+                        f"dense={top_cand.dense_score} "
+                        f"best_mod_dense={top_cand.best_module_dense_score}"
                     ),
                 )
             )

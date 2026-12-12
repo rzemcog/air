@@ -37,6 +37,10 @@ _TOOLS_SCHEMA: list[dict[str, Any]] = [
                     "maximum": 50,
                 },
                 "allow_fts_fallback": {"type": "boolean", "default": True},
+                "enable_module_retrieval": {
+                    "type": "boolean",
+                    "description": "Optional override for 2-level module retrieval (auto-enabled when module vectors exist)",
+                },
             },
             "required": ["query"],
         },
@@ -261,6 +265,10 @@ class AIRMcpServer:
             )
         top_k = int(args.get("top_k") or 5)
         allow_fts_fallback = bool(args.get("allow_fts_fallback", True))
+        raw_mod_retrieval = args.get("enable_module_retrieval")
+        enable_module_retrieval: bool | None = (
+            None if raw_mod_retrieval is None else bool(raw_mod_retrieval)
+        )
 
         sync_summary = None
         if self.core.source_skills_dirs:
@@ -272,6 +280,7 @@ class AIRMcpServer:
             profile=profile,
             allow_fts_fallback=allow_fts_fallback,
             sync_if_needed=True,
+            enable_module_retrieval=enable_module_retrieval,
         )
         candidates = [
             {

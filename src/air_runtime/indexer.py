@@ -164,6 +164,7 @@ class SearchCandidate:
     matched_via: list[str] = field(default_factory=list)
     content_hash: str = ""
     matched_modules: list[ModuleCandidate] = field(default_factory=list)
+    best_module_dense_score: float | None = None
 
 
 @dataclass(frozen=True)
@@ -732,6 +733,15 @@ class SkillIndex:
                     row = conn.execute("SELECT 1 FROM module_vectors LIMIT 1").fetchone()
             return row is not None
 
+    def has_any_module_vectors(self) -> bool:
+        """Fast check for whether any module vectors exist in the index."""
+        try:
+            with self._connect() as conn:
+                row = conn.execute("SELECT 1 FROM module_vectors LIMIT 1").fetchone()
+                return row is not None
+        except (sqlite3.DatabaseError, OSError):
+            return False
+
     def _search_modules_conn(
         self,
         conn: sqlite3.Connection,
@@ -1091,11 +1101,13 @@ class SkillIndex:
             matched_via: list[str] = []
 
             skill_mods = mods_by_skill.get(sid, [])
-            best_mod_dense = (
-                max((mc.dense_score or 0.0) for _, mc in skill_mods)
-                if skill_mods
-                else 0.0
+            mod_dense_scores = [
+                mc.dense_score for _, mc in skill_mods if mc.dense_score is not None
+            ]
+            best_mod_dense_opt: float | None = (
+                max(mod_dense_scores) if mod_dense_scores else None
             )
+            best_mod_dense = best_mod_dense_opt if best_mod_dense_opt is not None else 0.0
 
             lex_info = lexical_ranks.get(sid)
             if lex_info is not None:
@@ -1147,6 +1159,7 @@ class SkillIndex:
                     matched_via=matched_via,
                     content_hash=str(doc["content_hash"]),
                     matched_modules=[mc for _, mc in skill_mods[:3]],
+                    best_module_dense_score=best_mod_dense_opt,
                 )
             )
 

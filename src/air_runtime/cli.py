@@ -110,6 +110,13 @@ def build_parser() -> argparse.ArgumentParser:
     # --- M4 Core, Session, Trace, MCP commands ---
     sync_p = sub.add_parser("sync", parents=[common], help="Synchronize search index from registry")
     sync_p.add_argument("--no-embeddings", dest="sync_no_embeddings", action="store_true")
+    sync_p.add_argument(
+        "--embed-modules",
+        dest="sync_embed_modules",
+        action="store_true",
+        default=None,
+        help="Also embed module sections and references",
+    )
 
     sync_dir_p = sub.add_parser(
         "sync-dir",
@@ -126,6 +133,13 @@ def build_parser() -> argparse.ArgumentParser:
     sync_dir_p.add_argument("--force", action="store_true", help="Bypass throttle and mtime cache")
     sync_dir_p.add_argument("--dry-run", action="store_true", help="Preview changes without writing")
     sync_dir_p.add_argument("--no-embeddings", dest="sync_dir_no_embeddings", action="store_true")
+    sync_dir_p.add_argument(
+        "--embed-modules",
+        dest="sync_dir_embed_modules",
+        action="store_true",
+        default=None,
+        help="Also embed module sections and references",
+    )
 
     route_p = sub.add_parser("route", parents=[common], help="Route a query, gate selection, and selectively load")
     route_p.add_argument("query", help="User query")
@@ -134,6 +148,20 @@ def build_parser() -> argparse.ArgumentParser:
     route_p.add_argument("--no-fts-fallback", action="store_true")
     route_p.add_argument("--dry-run", action="store_true")
     route_p.add_argument("--no-bodies", action="store_true", help="Omit skill bodies from output")
+    route_mod_grp = route_p.add_mutually_exclusive_group()
+    route_mod_grp.add_argument(
+        "--module-retrieval",
+        dest="route_module_retrieval",
+        action="store_true",
+        default=None,
+        help="Force enable 2-level module retrieval",
+    )
+    route_mod_grp.add_argument(
+        "--no-module-retrieval",
+        dest="route_module_retrieval",
+        action="store_false",
+        help="Force disable 2-level module retrieval (Arm A)",
+    )
 
     load_p = sub.add_parser("load", parents=[common], help="Revision-pinned selective load for a skill")
     load_p.add_argument("skill_id")
@@ -250,7 +278,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "sync":
         embed_flag = use_embeddings and not bool(getattr(args, "sync_no_embeddings", False))
-        report = core.sync(use_embeddings=embed_flag)
+        report = core.sync(
+            use_embeddings=embed_flag,
+            embed_modules=getattr(args, "sync_embed_modules", None),
+        )
         payload = {
             "indexed": report.indexed,
             "updated": report.updated,
@@ -273,6 +304,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             force=bool(args.force),
             dry_run=bool(args.dry_run),
             use_embeddings=embed_flag,
+            embed_modules=getattr(args, "sync_dir_embed_modules", None),
         )
         _print_output(summary.to_dict(), as_json=as_json)
         return 0
@@ -284,6 +316,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             allow_fts_fallback=not bool(args.no_fts_fallback),
             max_ref_modules=args.max_ref_modules,
             dry_run=args.dry_run,
+            enable_module_retrieval=getattr(args, "route_module_retrieval", None),
         )
         payload = turn.to_dict(include_bodies=not bool(args.no_bodies))
         _print_output(payload, as_json=as_json)
