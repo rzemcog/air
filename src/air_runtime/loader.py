@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Sequence
 from .embeddings import EmbeddingUnavailableError, OllamaEmbedClient, cosine_similarity
 from .indexer import ModuleCandidate, SearchCandidate
 from .models import Scope, SkillModule, SkillState, TraceEvent, TraceStage
+from .parser import extract_markdown_sections
 from .registry import SkillsRegistry
 
 if TYPE_CHECKING:
@@ -53,6 +54,61 @@ def _score_module(module: SkillModule, query_tokens: set[str]) -> tuple[int, int
     return (score, heading_hits)
 
 
+def _slice_monolithic_body(
+    body: str,
+    *,
+    query: str,
+    query_tokens: set[str],
+    threshold_chars: int = 10000,
+    body_budget_chars: int = 10000,
+    empty_query_budget_chars: int = 6000,
+) -> tuple[str, list[str]]:
+    """Slice a monolithic SKILL.md body into Preamble + relevant sections + TOC."""
+    sections = extract_markdown_sections(body, rel_path="SKILL.md")
+    all_headings = [s.heading for s in sections]
+    if len(body) <= threshold_chars or len(sections) < 3:
+        return body, all_headings
+
+    selected_indices: list[int] = [0]
+    current_chars = len(sections[0].text)
+
+    if query.strip():
+        scored: list[tuple[int, int, int]] = []
+        for idx in range(1, len(sections)):
+            sc, heading_hits = _score_module(sections[idx], query_tokens)
+            if sc > 0:
+                scored.append((sc, heading_hits, idx))
+        scored.sort(key=lambda x: (-x[0], -x[1], x[2]))
+        for _, _, idx in scored:
+            sec_len = len(sections[idx].text)
+            if current_chars + sec_len + 2 <= body_budget_chars:
+                selected_indices.append(idx)
+                current_chars += sec_len + 2
+        toc_header = "## Available Sections (omitted — pass query or full_body=true)"
+    else:
+        empty_budget = min(empty_query_budget_chars, body_budget_chars)
+        for idx in range(1, len(sections)):
+            sec_len = len(sections[idx].text)
+            if current_chars + sec_len + 2 <= empty_budget:
+                selected_indices.append(idx)
+                current_chars += sec_len + 2
+            else:
+                break
+        toc_header = "## Available Sections (pass query to load specific sections, or full_body=true)"
+
+    selected_indices.sort()
+    selected_set = set(selected_indices)
+    parts = [sections[idx].text for idx in selected_indices]
+    omitted = [sections[idx] for idx in range(len(sections)) if idx not in selected_set]
+    if omitted:
+        toc_lines = [toc_header]
+        for sec in omitted:
+            toc_lines.append(f"- {sec.heading} (~{len(sec.text)} chars)")
+        parts.append("\n".join(toc_lines))
+
+    return "\n\n".join(parts), all_headings
+
+
 @dataclass(frozen=True)
 class LoadedSkill:
     """A revision-pinned skill with full SKILL.md body and selectively loaded reference modules."""
@@ -72,6 +128,7 @@ class LoadedSkill:
     loaded_sha256: str = ""
     abstained_reason: str | None = None
     module_scores: dict[str, float] = field(default_factory=dict)
+    section_headings: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -84,10 +141,11 @@ class LoadResult:
     saved_chars: int = 0
     reduction_pct: float = 0.0
     trace_events: list[TraceEvent] = field(default_factory=list)
+    already_loaded: bool = False
 
 
 class SelectiveLoader:
-    """Loads full SKILL.md (with overlays) + only top-K relevant reference modules."""
+    """Loads SKILL.md (sliced when monolithic, unless full_body=True) + top-K relevant reference modules."""
 
     def __init__(
         self,
@@ -95,11 +153,13 @@ class SelectiveLoader:
         embed_client: OllamaEmbedClient | None = None,
         index: SkillIndex | None = None,
         hybrid_mode: bool = False,
+        monolith_threshold_chars: int = 10000,
     ) -> None:
         self.registry = registry
         self.embed_client = embed_client
         self.index = index
         self.hybrid_mode = bool(hybrid_mode)
+        self.monolith_threshold_chars = int(monolith_threshold_chars)
 
     def load(
         self,
@@ -113,6 +173,9 @@ class SelectiveLoader:
         profile_id: str | None = None,
         hybrid_mode: bool | None = None,
         mandatory_refs: Sequence[str] = (),
+        full_body: bool = False,
+        monolith_threshold_chars: int | None = None,
+        body_budget_chars: int = 10000,
     ) -> LoadResult:
         """Load selected skills pinned by version, selecting only relevant references/ modules."""
         query_tokens = _tokenize(query)
@@ -281,16 +344,36 @@ class SelectiveLoader:
                 )
             )
 
-            body_chars = len(pkg.body)
+            effective_threshold = (
+                self.monolith_threshold_chars
+                if monolith_threshold_chars is None
+                else int(monolith_threshold_chars)
+            )
+            if full_body:
+                effective_body = pkg.body
+                section_headings = [
+                    s.heading for s in extract_markdown_sections(pkg.body, rel_path="SKILL.md")
+                ]
+            else:
+                effective_body, section_headings = _slice_monolithic_body(
+                    pkg.body,
+                    query=query,
+                    query_tokens=query_tokens,
+                    threshold_chars=effective_threshold,
+                    body_budget_chars=body_budget_chars,
+                )
+
+            full_body_chars = len(pkg.body)
+            loaded_body_chars = len(effective_body)
             all_mod_chars = sum(len(m.text) for m in all_modules)
             loaded_mod_chars = sum(len(m.text) for m in selected_mods)
 
-            full_chars = body_chars + all_mod_chars
-            loaded_chars = body_chars + loaded_mod_chars
+            full_chars = full_body_chars + all_mod_chars
+            loaded_chars = loaded_body_chars + loaded_mod_chars
             saved_chars = max(0, full_chars - loaded_chars)
             reduction_pct = (saved_chars / full_chars * 100.0) if full_chars > 0 else 0.0
 
-            payload_for_hash = pkg.body + "\n" + "\n".join(m.content_hash for m in selected_mods)
+            payload_for_hash = effective_body + "\n" + "\n".join(m.content_hash for m in selected_mods)
             loaded_sha256 = hashlib.sha256(payload_for_hash.encode("utf-8")).hexdigest()
 
             loaded_skills.append(
@@ -300,7 +383,7 @@ class SelectiveLoader:
                     content_hash=pkg.content_hash,
                     name=pkg.name,
                     description=pkg.description,
-                    body=pkg.body,
+                    body=effective_body,
                     loaded_modules=selected_mods,
                     skipped_modules_count=len(all_modules) - len(selected_mods),
                     loaded_chars=loaded_chars,
@@ -310,6 +393,7 @@ class SelectiveLoader:
                     loaded_sha256=loaded_sha256,
                     abstained_reason=abstained_reason,
                     module_scores=module_scores,
+                    section_headings=section_headings,
                 )
             )
             total_loaded += loaded_chars

@@ -67,9 +67,18 @@ _TOOLS_SCHEMA: list[dict[str, Any]] = [
                 "query": {
                     "type": "string",
                     "default": "",
-                    "description": "Query used to select relevant reference modules",
+                    "description": (
+                        "Task-specific query used to select relevant SKILL.md sections "
+                        "(for monolithic skills) and references/ modules."
+                    ),
                 },
-                "session_id": {"type": "string", "description": "Explicit non-default session identifier"},
+                "session_id": {
+                    "type": "string",
+                    "description": (
+                        "Required explicit non-default session/thread identifier (e.g., thread_id). "
+                        "Empty or 'default' is rejected."
+                    ),
+                },
                 "max_ref_modules": {"type": "integer", "default": 2, "minimum": 0, "maximum": 20},
                 "expected_content_hash": {
                     "type": "string",
@@ -82,6 +91,22 @@ _TOOLS_SCHEMA: list[dict[str, Any]] = [
                 "profile_id": {
                     "type": "string",
                     "description": "Optional agent profile identifier for agent-scoped overlays",
+                },
+                "force_reload": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": (
+                        "Set true to bypass session-level idempotent deduplication and reload "
+                        "an already-loaded skill."
+                    ),
+                },
+                "full_body": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": (
+                        "Set true to return the full un-sliced SKILL.md body even when it exceeds "
+                        "the monolith threshold."
+                    ),
                 },
             },
             "required": ["skill_id", "session_id"],
@@ -410,6 +435,8 @@ class AIRMcpServer:
             if profile_id is not None
             else None
         )
+        force_reload = bool(args.get("force_reload", False))
+        full_body = bool(args.get("full_body", False))
 
         if self.core.source_skills_dirs:
             self.core.sync_from_source_dir(trust_new=False, force=False)
@@ -424,6 +451,8 @@ class AIRMcpServer:
                 expected_content_hash=expected_content_hash,
                 project_id=project_id,
                 profile=profile,
+                force_reload=force_reload,
+                full_body=full_body,
             )
         except SkillNotFoundError as exc:
             raise ValueError(str(exc)) from exc
@@ -452,9 +481,32 @@ class AIRMcpServer:
                 "saved_chars": sk.saved_chars,
                 "reduction_pct": round(sk.reduction_pct, 2),
                 "loaded_sha256": sk.loaded_sha256,
+                "section_headings": list(sk.section_headings),
             }
             for sk in load_res.skills
         ]
+        if load_res.already_loaded and load_res.skills:
+            primary = load_res.skills[0]
+            return {
+                "already_loaded": True,
+                "skill_id": primary.skill_id,
+                "version": primary.version,
+                "content_hash": primary.content_hash,
+                "session_id": state.session_id,
+                "generation": state.generation,
+                "body": "",
+                "section_headings": list(primary.section_headings),
+                "message": (
+                    "Skill already loaded in this session; pass force_reload=true or a specific "
+                    "query to load sections."
+                ),
+                "skills": skills_out,
+                "total_loaded_chars": 0,
+                "total_full_chars": load_res.total_full_chars,
+                "saved_chars": load_res.saved_chars,
+                "reduction_pct": round(load_res.reduction_pct, 2),
+                "trace_ids": trace_ids,
+            }
         return {
             "session_id": state.session_id,
             "generation": state.generation,

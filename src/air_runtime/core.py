@@ -29,7 +29,7 @@ from .models import (
     TraceStage,
     utc_now_iso,
 )
-from .parser import compute_dir_hash, parse_yaml_frontmatter
+from .parser import compute_dir_hash, extract_markdown_sections, parse_yaml_frontmatter
 from .policy_engine import (
     PolicyEngine,
     PolicyEvaluationResult,
@@ -1253,6 +1253,8 @@ class AIRCore:
         profile: AgentProfile | None = None,
         profile_id: str | None = None,
         scope_chain: Sequence[Scope | str] = (Scope.GLOBAL, Scope.PROJECT, Scope.AGENT),
+        force_reload: bool = False,
+        full_body: bool = False,
     ) -> tuple[LoadResult, SessionState, list[str]]:
         """Perform a revision-pinned selective load with full SelectionGate parity and TOCTOU guard."""
         if not dry_run:
@@ -1394,6 +1396,46 @@ class AIRCore:
 
         _check_conflicts(pkg, ())
 
+        if not dry_run and not force_reload and not full_body and not query.strip():
+            already_present = any(
+                isinstance(item, dict)
+                and item.get("skill_id") == pkg.skill_id
+                and item.get("content_hash") == pkg.content_hash
+                for item in state.loaded_skills
+            )
+            if already_present:
+                section_headings = [
+                    s.heading
+                    for s in extract_markdown_sections(pkg.body, rel_path="SKILL.md")
+                ]
+                full_chars = len(pkg.body) + sum(len(m.text) for m in pkg.modules)
+                dedup_skill = LoadedSkill(
+                    skill_id=pkg.skill_id,
+                    version=pkg.version,
+                    content_hash=pkg.content_hash,
+                    name=pkg.name,
+                    description=pkg.description,
+                    body="",
+                    loaded_modules=[],
+                    skipped_modules_count=len(pkg.modules),
+                    loaded_chars=0,
+                    full_skill_chars=full_chars,
+                    saved_chars=full_chars,
+                    reduction_pct=100.0 if full_chars > 0 else 0.0,
+                    loaded_sha256="",
+                    section_headings=section_headings,
+                )
+                dedup_result = LoadResult(
+                    skills=[dedup_skill],
+                    total_loaded_chars=0,
+                    total_full_chars=full_chars,
+                    saved_chars=full_chars,
+                    reduction_pct=100.0 if full_chars > 0 else 0.0,
+                    trace_events=[],
+                    already_loaded=True,
+                )
+                return dedup_result, state, []
+
         selected_pkgs: list[SkillPackage] = [pkg]
         selected_ids: set[str] = {pkg.skill_id}
         expanded_deps: set[str] = set()
@@ -1515,6 +1557,7 @@ class AIRCore:
             active_only=not allow_inactive,
             project_id=project_id,
             profile_id=effective_profile_id,
+            full_body=full_body,
         )
 
         native_rules = [
