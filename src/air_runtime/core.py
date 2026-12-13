@@ -8,14 +8,14 @@ import json
 import re
 import time
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from .adapters.base import NativeAuthorityConflictError, NativeAuthorityGuard, NativeGuardResult
 from .embeddings import OllamaEmbedClient
 from .enrichment import enrich_skill_deterministic
-from .indexer import SearchResult, SkillIndex, SyncReport, _extract_domain_tags
+from .indexer import SearchCandidate, SearchResult, SkillIndex, SyncReport, _extract_domain_tags
 from .loader import LoadedSkill, LoadResult, SelectiveLoader
 from .models import (
     AgentProfile,
@@ -938,6 +938,31 @@ class AIRCore:
             allow_fts_fallback=allow_fts_fallback,
             enable_module_retrieval=mod_retrieval_flag,
         )
+        enriched_candidates: list[SearchCandidate] = []
+        for cand in search_result.candidates:
+            pkg: SkillPackage | None = None
+            try:
+                pkg = self.registry.get_effective_skill(
+                    cand.skill_id, version=cand.version, active_only=False
+                )
+            except SkillNotFoundError:
+                pkg = None
+            explicit_tags = _extract_domain_tags(pkg) if pkg is not None else []
+            det_tags: list[str] = []
+            enriched_dict = self.registry.get_enriched_metadata(cand.skill_id, cand.version)
+            if isinstance(enriched_dict, dict) and isinstance(enriched_dict.get("domain_tags"), list):
+                det_tags = [str(t) for t in enriched_dict["domain_tags"]]
+            elif pkg is not None:
+                det_tags = enrich_skill_deterministic(pkg).domain_tags
+            merged_tags: list[str] = []
+            seen_tags: set[str] = set()
+            for tag in (*cand.domain_tags, *explicit_tags, *det_tags):
+                cleaned = str(tag).strip()
+                if cleaned and cleaned.lower() not in seen_tags:
+                    seen_tags.add(cleaned.lower())
+                    merged_tags.append(cleaned)
+            enriched_candidates.append(replace(cand, domain_tags=merged_tags))
+        search_result = replace(search_result, candidates=enriched_candidates)
         active_policies = self.policies if policies is None else list(policies)
         decision = self.gate.select(
             search_result=search_result,

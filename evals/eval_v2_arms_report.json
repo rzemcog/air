@@ -23,7 +23,7 @@
         "index_modules": true,
         "embed_modules": false
       },
-      "build_time_sec": 4.757,
+      "build_time_sec": 4.643,
       "index_sqlite_mb": 19.801,
       "embedding_status": "ok",
       "error_detail": null,
@@ -39,7 +39,7 @@
         "index_modules": true,
         "embed_modules": true
       },
-      "build_time_sec": 65.473,
+      "build_time_sec": 66.156,
       "index_sqlite_mb": 40.945,
       "embedding_status": "ok",
       "error_detail": null,
@@ -85,9 +85,9 @@
             "hard_negative_precision": 0.6667,
             "hard_negative_tn_count": "2/3",
             "hard_negative_fp": 1,
-            "out_of_profile_precision": 0.0,
-            "out_of_profile_tn_count": "0/2",
-            "out_of_profile_fp": 2,
+            "out_of_profile_precision": 1.0,
+            "out_of_profile_tn_count": "2/2",
+            "out_of_profile_fp": 0,
             "monolithic_tail_recall_at_1": 0.5,
             "monolithic_tail_recall_at_5": 1.0,
             "monolithic_tail_selection_recall": 1.0,
@@ -98,8 +98,8 @@
             "reference_only_counts": "R@1=3/3, R@5=3/3, Sel=3/3",
             "required_module_hit_rate": 1.0,
             "required_module_hit_count": "3/3",
-            "latency_p50_ms": 104.72,
-            "latency_p95_ms": 252.31
+            "latency_p50_ms": 95.52,
+            "latency_p95_ms": 296.75
           },
           "cases": [
             {
@@ -132,7 +132,7 @@
                 "references/restructure-with-history.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 112.69,
+              "latency_ms": 103.21,
               "search_status": "ok"
             },
             {
@@ -165,7 +165,7 @@
                 "references/screen-critique-rubrics.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 552.1,
+              "latency_ms": 673.4,
               "search_status": "ok"
             },
             {
@@ -195,7 +195,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 100.97,
+              "latency_ms": 87.09,
               "search_status": "ok"
             },
             {
@@ -228,7 +228,7 @@
                 "references/line-fill-measurement.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 87.88,
+              "latency_ms": 78.99,
               "search_status": "ok"
             },
             {
@@ -261,7 +261,7 @@
                 "references/at-user-test-plan.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 114.64,
+              "latency_ms": 97.64,
               "search_status": "ok"
             },
             {
@@ -294,7 +294,7 @@
                 "references/render-detectors.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 177.23,
+              "latency_ms": 230.29,
               "search_status": "ok"
             },
             {
@@ -332,7 +332,7 @@
                 "references/diagram-notes.md"
               ],
               "required_module_hit": true,
-              "latency_ms": 89.56,
+              "latency_ms": 104.7,
               "search_status": "ok"
             },
             {
@@ -372,7 +372,7 @@
                 "references/upstream/README.md"
               ],
               "required_module_hit": true,
-              "latency_ms": 101.31,
+              "latency_ms": 96.91,
               "search_status": "ok"
             },
             {
@@ -409,7 +409,7 @@
                 "references/design-impact-reporting.md"
               ],
               "required_module_hit": true,
-              "latency_ms": 89.22,
+              "latency_ms": 94.13,
               "search_status": "ok"
             },
             {
@@ -417,7 +417,7 @@
               "category": "out-of-profile",
               "language": "ru",
               "expected_verdict": "NO_SKILL_NEEDED",
-              "actual_verdict": "SELECT",
+              "actual_verdict": "NO_SKILL_NEEDED",
               "gold_skills": [],
               "top5_candidates": [
                 "design-tokens",
@@ -426,31 +426,14 @@
                 "brandkit",
                 "token-build"
               ],
-              "selected_skills": [
-                "design-tokens",
-                "diagram-design",
-                "figma-integration"
-              ],
+              "selected_skills": [],
               "recall_at_1": null,
               "recall_at_5": null,
               "selection_tp": null,
               "required_modules": [],
-              "loaded_modules": [
-                "references/system-governance-and-naming.md",
-                "references/system-governance-and-naming.md",
-                "references/primitives-core.md",
-                "references/primitives-core.md",
-                "references/primitives-core.md",
-                "references/primitives-core.md",
-                "references/primitives-core.md",
-                "references/primitives-core.md",
-                "references/primitives-core.md",
-                "references/primitives-core.md",
-                "references/animation.md",
-                "references/import-drawio.md"
-              ],
+              "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 199.41,
+              "latency_ms": 76.86,
               "search_status": "ok"
             },
             {
@@ -458,7 +441,7 @@
               "category": "out-of-profile",
               "language": "en",
               "expected_verdict": "NO_SKILL_NEEDED",
-              "actual_verdict": "SELECT",
+              "actual_verdict": "NO_SKILL_NEEDED",
               "gold_skills": [],
               "top5_candidates": [
                 "ux-laws-and-gestalt",
@@ -467,22 +450,14 @@
                 "better-layout",
                 "reanimate"
               ],
-              "selected_skills": [
-                "ux-laws-and-gestalt",
-                "interfaces-that-feel",
-                "proximity-dock-magnification"
-              ],
+              "selected_skills": [],
               "recall_at_1": null,
               "recall_at_5": null,
               "selection_tp": null,
               "required_modules": [],
-              "loaded_modules": [
-                "references/law-of-proximity.md",
-                "references/fitts-law.md",
-                "references/source-snippet.md"
-              ],
+              "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 110.75,
+              "latency_ms": 77.02,
               "search_status": "ok"
             },
             {
@@ -516,7 +491,7 @@
                 "references/system-governance-and-naming.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 124.06,
+              "latency_ms": 99.39,
               "search_status": "ok"
             },
             {
@@ -550,7 +525,7 @@
                 "references/criterion-observability.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 105.43,
+              "latency_ms": 98.68,
               "search_status": "ok"
             },
             {
@@ -585,7 +560,7 @@
                 "references/platform-conventions.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 110.5,
+              "latency_ms": 86.48,
               "search_status": "ok"
             },
             {
@@ -615,7 +590,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 104.02,
+              "latency_ms": 98.1,
               "search_status": "ok"
             },
             {
@@ -639,7 +614,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 91.02,
+              "latency_ms": 81.5,
               "search_status": "ok"
             },
             {
@@ -665,7 +640,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 89.43,
+              "latency_ms": 80.98,
               "search_status": "ok"
             },
             {
@@ -689,7 +664,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 83.87,
+              "latency_ms": 92.55,
               "search_status": "ok"
             }
           ]
@@ -713,9 +688,9 @@
             "hard_negative_precision": 0.6667,
             "hard_negative_tn_count": "2/3",
             "hard_negative_fp": 1,
-            "out_of_profile_precision": 0.0,
-            "out_of_profile_tn_count": "0/2",
-            "out_of_profile_fp": 2,
+            "out_of_profile_precision": 1.0,
+            "out_of_profile_tn_count": "2/2",
+            "out_of_profile_fp": 0,
             "monolithic_tail_recall_at_1": 0.5,
             "monolithic_tail_recall_at_5": 0.5,
             "monolithic_tail_selection_recall": 0.5,
@@ -726,8 +701,8 @@
             "reference_only_counts": "R@1=3/3, R@5=3/3, Sel=3/3",
             "required_module_hit_rate": 1.0,
             "required_module_hit_count": "3/3",
-            "latency_p50_ms": 134.45,
-            "latency_p95_ms": 316.04
+            "latency_p50_ms": 115.38,
+            "latency_p95_ms": 270.87
           },
           "cases": [
             {
@@ -768,7 +743,7 @@
                 "references/type-data-flow.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 236.97,
+              "latency_ms": 175.31,
               "search_status": "ok"
             },
             {
@@ -801,7 +776,7 @@
                 "references/screen-critique-rubrics.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 764.11,
+              "latency_ms": 743.81,
               "search_status": "ok"
             },
             {
@@ -831,7 +806,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 129.52,
+              "latency_ms": 91.12,
               "search_status": "ok"
             },
             {
@@ -864,7 +839,7 @@
                 "references/line-fill-measurement.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 119.54,
+              "latency_ms": 96.87,
               "search_status": "ok"
             },
             {
@@ -906,7 +881,7 @@
                 "references/source-snippet.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 228.84,
+              "latency_ms": 187.41,
               "search_status": "ok"
             },
             {
@@ -939,7 +914,7 @@
                 "references/criterion-observability.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 127.64,
+              "latency_ms": 121.53,
               "search_status": "ok"
             },
             {
@@ -977,7 +952,7 @@
                 "references/diagram-notes.md"
               ],
               "required_module_hit": true,
-              "latency_ms": 156.26,
+              "latency_ms": 109.3,
               "search_status": "ok"
             },
             {
@@ -1017,7 +992,7 @@
                 "references/upstream/README.md"
               ],
               "required_module_hit": true,
-              "latency_ms": 129.64,
+              "latency_ms": 119.73,
               "search_status": "ok"
             },
             {
@@ -1056,7 +1031,7 @@
                 "references/discovery-brief.md"
               ],
               "required_module_hit": true,
-              "latency_ms": 139.79,
+              "latency_ms": 120.85,
               "search_status": "ok"
             },
             {
@@ -1064,7 +1039,7 @@
               "category": "out-of-profile",
               "language": "ru",
               "expected_verdict": "NO_SKILL_NEEDED",
-              "actual_verdict": "SELECT",
+              "actual_verdict": "NO_SKILL_NEEDED",
               "gold_skills": [],
               "top5_candidates": [
                 "design-tokens",
@@ -1073,21 +1048,14 @@
                 "token-build",
                 "diagram-design"
               ],
-              "selected_skills": [
-                "design-tokens",
-                "figma-integration",
-                "brandkit"
-              ],
+              "selected_skills": [],
               "recall_at_1": null,
               "recall_at_5": null,
               "selection_tp": null,
               "required_modules": [],
-              "loaded_modules": [
-                "references/system-governance-and-naming.md",
-                "references/system-governance-and-naming.md"
-              ],
+              "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 135.66,
+              "latency_ms": 89.27,
               "search_status": "ok"
             },
             {
@@ -1095,7 +1063,7 @@
               "category": "out-of-profile",
               "language": "en",
               "expected_verdict": "NO_SKILL_NEEDED",
-              "actual_verdict": "SELECT",
+              "actual_verdict": "NO_SKILL_NEEDED",
               "gold_skills": [],
               "top5_candidates": [
                 "ux-laws-and-gestalt",
@@ -1104,22 +1072,14 @@
                 "interfaces-that-feel",
                 "proximity-dock-magnification"
               ],
-              "selected_skills": [
-                "ux-laws-and-gestalt",
-                "interfaces-that-feel",
-                "proximity-dock-magnification"
-              ],
+              "selected_skills": [],
               "recall_at_1": null,
               "recall_at_5": null,
               "selection_tp": null,
               "required_modules": [],
-              "loaded_modules": [
-                "references/law-of-proximity.md",
-                "references/fitts-law.md",
-                "references/source-snippet.md"
-              ],
+              "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 133.23,
+              "latency_ms": 94.06,
               "search_status": "ok"
             },
             {
@@ -1153,7 +1113,7 @@
                 "references/system-governance-and-naming.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 139.11,
+              "latency_ms": 115.8,
               "search_status": "ok"
             },
             {
@@ -1187,7 +1147,7 @@
                 "references/criterion-observability.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 111.42,
+              "latency_ms": 106.6,
               "search_status": "ok"
             },
             {
@@ -1222,7 +1182,7 @@
                 "references/platform-conventions.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 144.23,
+              "latency_ms": 114.96,
               "search_status": "ok"
             },
             {
@@ -1251,7 +1211,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 139.17,
+              "latency_ms": 120.41,
               "search_status": "ok"
             },
             {
@@ -1275,7 +1235,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 128.61,
+              "latency_ms": 85.09,
               "search_status": "ok"
             },
             {
@@ -1301,7 +1261,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 129.55,
+              "latency_ms": 102.44,
               "search_status": "ok"
             },
             {
@@ -1325,7 +1285,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 131.33,
+              "latency_ms": 122.06,
               "search_status": "ok"
             }
           ]
@@ -1349,9 +1309,9 @@
             "hard_negative_precision": 0.3333,
             "hard_negative_tn_count": "1/3",
             "hard_negative_fp": 2,
-            "out_of_profile_precision": 0.0,
-            "out_of_profile_tn_count": "0/2",
-            "out_of_profile_fp": 2,
+            "out_of_profile_precision": 1.0,
+            "out_of_profile_tn_count": "2/2",
+            "out_of_profile_fp": 0,
             "monolithic_tail_recall_at_1": 1.0,
             "monolithic_tail_recall_at_5": 1.0,
             "monolithic_tail_selection_recall": 1.0,
@@ -1362,8 +1322,8 @@
             "reference_only_counts": "R@1=3/3, R@5=3/3, Sel=3/3",
             "required_module_hit_rate": 1.0,
             "required_module_hit_count": "3/3",
-            "latency_p50_ms": 803.89,
-            "latency_p95_ms": 1061.37
+            "latency_p50_ms": 461.36,
+            "latency_p95_ms": 667.62
           },
           "cases": [
             {
@@ -1396,7 +1356,7 @@
                 "references/restructure-with-history.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 709.85,
+              "latency_ms": 436.4,
               "search_status": "ok"
             },
             {
@@ -1429,7 +1389,7 @@
                 "references/screen-critique-rubrics.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 705.95,
+              "latency_ms": 459.85,
               "search_status": "ok"
             },
             {
@@ -1459,7 +1419,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 632.9,
+              "latency_ms": 412.21,
               "search_status": "ok"
             },
             {
@@ -1492,7 +1452,7 @@
                 "references/line-fill-measurement.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 738.79,
+              "latency_ms": 482.37,
               "search_status": "ok"
             },
             {
@@ -1533,7 +1493,7 @@
                 "references/type-dp-integration.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 922.42,
+              "latency_ms": 581.58,
               "search_status": "ok"
             },
             {
@@ -1566,7 +1526,7 @@
                 "references/render-detectors.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 724.57,
+              "latency_ms": 478.11,
               "search_status": "ok"
             },
             {
@@ -1604,7 +1564,7 @@
                 "references/diagram-notes.md"
               ],
               "required_module_hit": true,
-              "latency_ms": 1022.94,
+              "latency_ms": 655.63,
               "search_status": "ok"
             },
             {
@@ -1644,7 +1604,7 @@
                 "references/upstream/README.md"
               ],
               "required_module_hit": true,
-              "latency_ms": 1004.79,
+              "latency_ms": 579.12,
               "search_status": "ok"
             },
             {
@@ -1691,7 +1651,7 @@
                 "references/import-excalidraw.md"
               ],
               "required_module_hit": true,
-              "latency_ms": 1119.61,
+              "latency_ms": 735.59,
               "search_status": "ok"
             },
             {
@@ -1699,7 +1659,7 @@
               "category": "out-of-profile",
               "language": "ru",
               "expected_verdict": "NO_SKILL_NEEDED",
-              "actual_verdict": "SELECT",
+              "actual_verdict": "NO_SKILL_NEEDED",
               "gold_skills": [],
               "top5_candidates": [
                 "design-tokens",
@@ -1708,31 +1668,14 @@
                 "token-build",
                 "brandkit"
               ],
-              "selected_skills": [
-                "design-tokens",
-                "figma-integration",
-                "diagram-design"
-              ],
+              "selected_skills": [],
               "recall_at_1": null,
               "recall_at_5": null,
               "selection_tp": null,
               "required_modules": [],
-              "loaded_modules": [
-                "references/system-governance-and-naming.md",
-                "references/system-governance-and-naming.md",
-                "references/primitives-core.md",
-                "references/primitives-core.md",
-                "references/primitives-core.md",
-                "references/primitives-core.md",
-                "references/primitives-core.md",
-                "references/primitives-core.md",
-                "references/primitives-core.md",
-                "references/primitives-core.md",
-                "references/style-guide.md",
-                "references/primitive-icons.md"
-              ],
+              "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 1051.09,
+              "latency_ms": 420.32,
               "search_status": "ok"
             },
             {
@@ -1740,7 +1683,7 @@
               "category": "out-of-profile",
               "language": "en",
               "expected_verdict": "NO_SKILL_NEEDED",
-              "actual_verdict": "SELECT",
+              "actual_verdict": "NO_SKILL_NEEDED",
               "gold_skills": [],
               "top5_candidates": [
                 "ux-laws-and-gestalt",
@@ -1749,23 +1692,14 @@
                 "proximity-dock-magnification",
                 "ux-synthesis-and-mapping"
               ],
-              "selected_skills": [
-                "ux-laws-and-gestalt",
-                "better-interface",
-                "interfaces-that-feel"
-              ],
+              "selected_skills": [],
               "recall_at_1": null,
               "recall_at_5": null,
               "selection_tp": null,
               "required_modules": [],
-              "loaded_modules": [
-                "references/fitts-law.md",
-                "references/fitts-law.md",
-                "references/screen-critique-rubrics.md",
-                "references/screen-critique-rubrics.md"
-              ],
+              "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 895.97,
+              "latency_ms": 426.96,
               "search_status": "ok"
             },
             {
@@ -1799,7 +1733,7 @@
                 "references/system-governance-and-naming.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 832.02,
+              "latency_ms": 469.63,
               "search_status": "ok"
             },
             {
@@ -1833,7 +1767,7 @@
                 "references/criterion-observability.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 775.76,
+              "latency_ms": 424.46,
               "search_status": "ok"
             },
             {
@@ -1868,7 +1802,7 @@
                 "references/platform-conventions.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 897.38,
+              "latency_ms": 462.87,
               "search_status": "ok"
             },
             {
@@ -1897,7 +1831,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 696.42,
+              "latency_ms": 447.46,
               "search_status": "ok"
             },
             {
@@ -1921,7 +1855,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 752.87,
+              "latency_ms": 404.1,
               "search_status": "ok"
             },
             {
@@ -1947,7 +1881,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 697.08,
+              "latency_ms": 417.49,
               "search_status": "ok"
             },
             {
@@ -1979,7 +1913,7 @@
                 "references/voices/tw-journalism.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 956.8,
+              "latency_ms": 507.5,
               "search_status": "ok"
             }
           ]
@@ -2008,9 +1942,9 @@
             "hard_negative_precision": 0.6667,
             "hard_negative_tn_count": "2/3",
             "hard_negative_fp": 1,
-            "out_of_profile_precision": 0.0,
-            "out_of_profile_tn_count": "0/2",
-            "out_of_profile_fp": 2,
+            "out_of_profile_precision": 1.0,
+            "out_of_profile_tn_count": "2/2",
+            "out_of_profile_fp": 0,
             "monolithic_tail_recall_at_1": 0.6667,
             "monolithic_tail_recall_at_5": 0.6667,
             "monolithic_tail_selection_recall": 0.6667,
@@ -2021,8 +1955,8 @@
             "reference_only_counts": "R@1=2/4, R@5=4/4, Sel=3/4",
             "required_module_hit_rate": 0.75,
             "required_module_hit_count": "3/4",
-            "latency_p50_ms": 139.32,
-            "latency_p95_ms": 230.14
+            "latency_p50_ms": 73.4,
+            "latency_p95_ms": 94.6
           },
           "cases": [
             {
@@ -2052,7 +1986,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 161.85,
+              "latency_ms": 82.95,
               "search_status": "ok"
             },
             {
@@ -2082,7 +2016,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 140.09,
+              "latency_ms": 66.06,
               "search_status": "ok"
             },
             {
@@ -2119,7 +2053,7 @@
                 "references/visual-archetypes-and-aesthetics.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 141.59,
+              "latency_ms": 63.61,
               "search_status": "ok"
             },
             {
@@ -2149,7 +2083,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 136.32,
+              "latency_ms": 73.84,
               "search_status": "ok"
             },
             {
@@ -2184,7 +2118,7 @@
                 "references/platform-conventions.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 169.07,
+              "latency_ms": 76.56,
               "search_status": "ok"
             },
             {
@@ -2217,7 +2151,7 @@
                 "references/polish.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 162.97,
+              "latency_ms": 72.97,
               "search_status": "ok"
             },
             {
@@ -2245,7 +2179,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 151.49,
+              "latency_ms": 72.71,
               "search_status": "ok"
             },
             {
@@ -2280,7 +2214,7 @@
                 "references/capture.md"
               ],
               "required_module_hit": true,
-              "latency_ms": 142.97,
+              "latency_ms": 90.98,
               "search_status": "ok"
             },
             {
@@ -2315,7 +2249,7 @@
                 "references/cdp-measure-probes.md"
               ],
               "required_module_hit": false,
-              "latency_ms": 137.94,
+              "latency_ms": 66.01,
               "search_status": "ok"
             },
             {
@@ -2352,7 +2286,7 @@
                 "references/handoff-spec.md"
               ],
               "required_module_hit": true,
-              "latency_ms": 167.58,
+              "latency_ms": 68.55,
               "search_status": "ok"
             },
             {
@@ -2387,7 +2321,7 @@
                 "references/derived-language-layer.md"
               ],
               "required_module_hit": true,
-              "latency_ms": 145.66,
+              "latency_ms": 64.64,
               "search_status": "ok"
             },
             {
@@ -2395,7 +2329,7 @@
               "category": "out-of-profile",
               "language": "en",
               "expected_verdict": "NO_SKILL_NEEDED",
-              "actual_verdict": "SELECT",
+              "actual_verdict": "NO_SKILL_NEEDED",
               "gold_skills": [],
               "top5_candidates": [
                 "minicharts",
@@ -2404,20 +2338,14 @@
                 "stageshow",
                 "data-to-visualization"
               ],
-              "selected_skills": [
-                "minicharts",
-                "data-dashboard"
-              ],
+              "selected_skills": [],
               "recall_at_1": null,
               "recall_at_5": null,
               "selection_tp": null,
               "required_modules": [],
-              "loaded_modules": [
-                "references/types.md",
-                "references/kit.md"
-              ],
+              "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 138.56,
+              "latency_ms": 72.48,
               "search_status": "ok"
             },
             {
@@ -2425,7 +2353,7 @@
               "category": "out-of-profile",
               "language": "ru",
               "expected_verdict": "NO_SKILL_NEEDED",
-              "actual_verdict": "SELECT",
+              "actual_verdict": "NO_SKILL_NEEDED",
               "gold_skills": [],
               "top5_candidates": [
                 "stageshow",
@@ -2434,23 +2362,14 @@
                 "m3e-canvas-screen-to-prompt",
                 "pixelfx"
               ],
-              "selected_skills": [
-                "stageshow",
-                "reanimate",
-                "casberry-particle-simulation"
-              ],
+              "selected_skills": [],
               "recall_at_1": null,
               "recall_at_5": null,
               "selection_tp": null,
               "required_modules": [],
-              "loaded_modules": [
-                "references/craft.md",
-                "references/motion.md",
-                "references/capture.md",
-                "references/implementation.md"
-              ],
+              "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 1390.45,
+              "latency_ms": 55.64,
               "search_status": "ok"
             },
             {
@@ -2481,7 +2400,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 82.25,
+              "latency_ms": 82.59,
               "search_status": "ok"
             },
             {
@@ -2515,7 +2434,7 @@
                 "references/renumber-and-reconcile.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 84.14,
+              "latency_ms": 96.4,
               "search_status": "ok"
             },
             {
@@ -2548,7 +2467,7 @@
                 "references/adaptation-manifest.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 106.17,
+              "latency_ms": 80.43,
               "search_status": "ok"
             },
             {
@@ -2585,7 +2504,7 @@
                 "references/quickstart.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 95.69,
+              "latency_ms": 74.17,
               "search_status": "ok"
             },
             {
@@ -2616,7 +2535,7 @@
                 "references/antigravity-windows.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 83.59,
+              "latency_ms": 68.91,
               "search_status": "ok"
             },
             {
@@ -2640,7 +2559,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 72.97,
+              "latency_ms": 89.23,
               "search_status": "ok"
             },
             {
@@ -2664,7 +2583,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 73.49,
+              "latency_ms": 94.51,
               "search_status": "ok"
             }
           ]
@@ -2688,9 +2607,9 @@
             "hard_negative_precision": 0.6667,
             "hard_negative_tn_count": "2/3",
             "hard_negative_fp": 1,
-            "out_of_profile_precision": 0.0,
-            "out_of_profile_tn_count": "0/2",
-            "out_of_profile_fp": 2,
+            "out_of_profile_precision": 1.0,
+            "out_of_profile_tn_count": "2/2",
+            "out_of_profile_fp": 0,
             "monolithic_tail_recall_at_1": 0.6667,
             "monolithic_tail_recall_at_5": 1.0,
             "monolithic_tail_selection_recall": 0.6667,
@@ -2701,8 +2620,8 @@
             "reference_only_counts": "R@1=3/4, R@5=4/4, Sel=3/4",
             "required_module_hit_rate": 0.75,
             "required_module_hit_count": "3/4",
-            "latency_p50_ms": 130.9,
-            "latency_p95_ms": 212.04
+            "latency_p50_ms": 110.31,
+            "latency_p95_ms": 135.98
           },
           "cases": [
             {
@@ -2732,7 +2651,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 136.47,
+              "latency_ms": 117.61,
               "search_status": "ok"
             },
             {
@@ -2765,7 +2684,7 @@
                 "references/criterion-observability.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 118.05,
+              "latency_ms": 109.14,
               "search_status": "ok"
             },
             {
@@ -2800,7 +2719,7 @@
                 "references/prompt-library-index.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 122.89,
+              "latency_ms": 92.04,
               "search_status": "ok"
             },
             {
@@ -2830,7 +2749,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 121.84,
+              "latency_ms": 111.47,
               "search_status": "ok"
             },
             {
@@ -2863,7 +2782,7 @@
                 "references/platform-conventions.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 129.72,
+              "latency_ms": 98.07,
               "search_status": "ok"
             },
             {
@@ -2896,7 +2815,7 @@
                 "references/polish.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 144.13,
+              "latency_ms": 90.06,
               "search_status": "ok"
             },
             {
@@ -2924,7 +2843,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 134.16,
+              "latency_ms": 91.63,
               "search_status": "ok"
             },
             {
@@ -2961,7 +2880,7 @@
                 "references/quality-and-qa.md"
               ],
               "required_module_hit": true,
-              "latency_ms": 132.08,
+              "latency_ms": 116.32,
               "search_status": "ok"
             },
             {
@@ -2993,7 +2912,7 @@
               ],
               "loaded_modules": [],
               "required_module_hit": false,
-              "latency_ms": 117.15,
+              "latency_ms": 100.41,
               "search_status": "ok"
             },
             {
@@ -3030,7 +2949,7 @@
                 "references/design-principles.md"
               ],
               "required_module_hit": true,
-              "latency_ms": 139.16,
+              "latency_ms": 104.8,
               "search_status": "ok"
             },
             {
@@ -3065,7 +2984,7 @@
                 "references/derived-language-layer.md"
               ],
               "required_module_hit": true,
-              "latency_ms": 129.53,
+              "latency_ms": 80.94,
               "search_status": "ok"
             },
             {
@@ -3073,7 +2992,7 @@
               "category": "out-of-profile",
               "language": "en",
               "expected_verdict": "NO_SKILL_NEEDED",
-              "actual_verdict": "SELECT",
+              "actual_verdict": "NO_SKILL_NEEDED",
               "gold_skills": [],
               "top5_candidates": [
                 "minicharts",
@@ -3082,20 +3001,14 @@
                 "stageshow",
                 "data-to-visualization"
               ],
-              "selected_skills": [
-                "minicharts",
-                "data-dashboard"
-              ],
+              "selected_skills": [],
               "recall_at_1": null,
               "recall_at_5": null,
               "selection_tp": null,
               "required_modules": [],
-              "loaded_modules": [
-                "references/types.md",
-                "references/kit.md"
-              ],
+              "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 158.05,
+              "latency_ms": 95.79,
               "search_status": "ok"
             },
             {
@@ -3103,7 +3016,7 @@
               "category": "out-of-profile",
               "language": "ru",
               "expected_verdict": "NO_SKILL_NEEDED",
-              "actual_verdict": "SELECT",
+              "actual_verdict": "NO_SKILL_NEEDED",
               "gold_skills": [],
               "top5_candidates": [
                 "canva-seller-workflows",
@@ -3112,23 +3025,14 @@
                 "reanimate",
                 "casberry-particle-simulation"
               ],
-              "selected_skills": [
-                "stageshow",
-                "reanimate",
-                "casberry-particle-simulation"
-              ],
+              "selected_skills": [],
               "recall_at_1": null,
               "recall_at_5": null,
               "selection_tp": null,
               "required_modules": [],
-              "loaded_modules": [
-                "references/craft.md",
-                "references/motion.md",
-                "references/capture.md",
-                "references/implementation.md"
-              ],
+              "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 1237.72,
+              "latency_ms": 115.75,
               "search_status": "ok"
             },
             {
@@ -3159,7 +3063,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 132.78,
+              "latency_ms": 112.19,
               "search_status": "ok"
             },
             {
@@ -3193,7 +3097,7 @@
                 "references/renumber-and-reconcile.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 106.58,
+              "latency_ms": 123.67,
               "search_status": "ok"
             },
             {
@@ -3226,7 +3130,7 @@
                 "references/adaptation-manifest.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 116.56,
+              "latency_ms": 113.12,
               "search_status": "ok"
             },
             {
@@ -3263,7 +3167,7 @@
                 "references/quickstart.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 133.82,
+              "latency_ms": 141.5,
               "search_status": "ok"
             },
             {
@@ -3296,7 +3200,7 @@
                 "references/cdp-measure-probes.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 141.09,
+              "latency_ms": 113.51,
               "search_status": "ok"
             },
             {
@@ -3320,7 +3224,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 126.42,
+              "latency_ms": 135.69,
               "search_status": "ok"
             },
             {
@@ -3344,7 +3248,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 109.24,
+              "latency_ms": 99.63,
               "search_status": "ok"
             }
           ]
@@ -3368,9 +3272,9 @@
             "hard_negative_precision": 0.6667,
             "hard_negative_tn_count": "2/3",
             "hard_negative_fp": 1,
-            "out_of_profile_precision": 0.0,
-            "out_of_profile_tn_count": "0/2",
-            "out_of_profile_fp": 2,
+            "out_of_profile_precision": 1.0,
+            "out_of_profile_tn_count": "2/2",
+            "out_of_profile_fp": 0,
             "monolithic_tail_recall_at_1": 1.0,
             "monolithic_tail_recall_at_5": 1.0,
             "monolithic_tail_selection_recall": 1.0,
@@ -3381,8 +3285,8 @@
             "reference_only_counts": "R@1=4/4, R@5=4/4, Sel=4/4",
             "required_module_hit_rate": 1.0,
             "required_module_hit_count": "4/4",
-            "latency_p50_ms": 772.23,
-            "latency_p95_ms": 1011.75
+            "latency_p50_ms": 450.72,
+            "latency_p95_ms": 616.88
           },
           "cases": [
             {
@@ -3412,7 +3316,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 640.94,
+              "latency_ms": 422.73,
               "search_status": "ok"
             },
             {
@@ -3442,7 +3346,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 654.57,
+              "latency_ms": 434.3,
               "search_status": "ok"
             },
             {
@@ -3479,7 +3383,7 @@
                 "references/cta.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 1004.95,
+              "latency_ms": 746.6,
               "search_status": "ok"
             },
             {
@@ -3509,7 +3413,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 632.71,
+              "latency_ms": 421.17,
               "search_status": "ok"
             },
             {
@@ -3542,7 +3446,7 @@
                 "references/platform-conventions.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 722.62,
+              "latency_ms": 601.11,
               "search_status": "ok"
             },
             {
@@ -3575,7 +3479,7 @@
                 "references/polish.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 713.08,
+              "latency_ms": 439.19,
               "search_status": "ok"
             },
             {
@@ -3610,7 +3514,7 @@
                 "references/ai-tells.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 842.23,
+              "latency_ms": 466.6,
               "search_status": "ok"
             },
             {
@@ -3645,7 +3549,7 @@
                 "references/capture.md"
               ],
               "required_module_hit": true,
-              "latency_ms": 771.41,
+              "latency_ms": 426.8,
               "search_status": "ok"
             },
             {
@@ -3680,7 +3584,7 @@
                 "references/modes/setup/references/adapters/penpot.md"
               ],
               "required_module_hit": true,
-              "latency_ms": 828.72,
+              "latency_ms": 438.59,
               "search_status": "ok"
             },
             {
@@ -3717,7 +3621,7 @@
                 "references/vector-construction.md"
               ],
               "required_module_hit": true,
-              "latency_ms": 876.59,
+              "latency_ms": 541.11,
               "search_status": "ok"
             },
             {
@@ -3752,7 +3656,7 @@
                 "references/derived-language-layer.md"
               ],
               "required_module_hit": true,
-              "latency_ms": 773.05,
+              "latency_ms": 445.74,
               "search_status": "ok"
             },
             {
@@ -3760,7 +3664,7 @@
               "category": "out-of-profile",
               "language": "en",
               "expected_verdict": "NO_SKILL_NEEDED",
-              "actual_verdict": "SELECT",
+              "actual_verdict": "NO_SKILL_NEEDED",
               "gold_skills": [],
               "top5_candidates": [
                 "minicharts",
@@ -3769,20 +3673,14 @@
                 "stageshow",
                 "vibeprompts"
               ],
-              "selected_skills": [
-                "minicharts",
-                "data-dashboard"
-              ],
+              "selected_skills": [],
               "recall_at_1": null,
               "recall_at_5": null,
               "selection_tp": null,
               "required_modules": [],
-              "loaded_modules": [
-                "references/types.md",
-                "references/kit.md"
-              ],
+              "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 787.55,
+              "latency_ms": 445.75,
               "search_status": "ok"
             },
             {
@@ -3790,7 +3688,7 @@
               "category": "out-of-profile",
               "language": "ru",
               "expected_verdict": "NO_SKILL_NEEDED",
-              "actual_verdict": "SELECT",
+              "actual_verdict": "NO_SKILL_NEEDED",
               "gold_skills": [],
               "top5_candidates": [
                 "reanimate",
@@ -3799,25 +3697,14 @@
                 "craft",
                 "build-threejs-scroll-worlds"
               ],
-              "selected_skills": [
-                "reanimate",
-                "vibeprompts",
-                "m3e-canvas-screen-to-prompt"
-              ],
+              "selected_skills": [],
               "recall_at_1": null,
               "recall_at_5": null,
               "selection_tp": null,
               "required_modules": [],
-              "loaded_modules": [
-                "references/capture.md",
-                "references/capture.md",
-                "references/hero.md",
-                "references/hero.md",
-                "references/upstream/agent.md",
-                "references/upstream/agent.md"
-              ],
+              "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 1141.07,
+              "latency_ms": 393.67,
               "search_status": "ok"
             },
             {
@@ -3848,7 +3735,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 719.4,
+              "latency_ms": 484.49,
               "search_status": "ok"
             },
             {
@@ -3882,7 +3769,7 @@
                 "references/criterion-observability.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 757.38,
+              "latency_ms": 455.69,
               "search_status": "ok"
             },
             {
@@ -3915,7 +3802,7 @@
                 "references/adaptation-manifest.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 779.19,
+              "latency_ms": 485.33,
               "search_status": "ok"
             },
             {
@@ -3954,7 +3841,7 @@
                 "references/style-guide.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 994.21,
+              "latency_ms": 610.05,
               "search_status": "ok"
             },
             {
@@ -3987,7 +3874,7 @@
                 "references/antigravity-windows.md"
               ],
               "required_module_hit": null,
-              "latency_ms": 870.75,
+              "latency_ms": 531.0,
               "search_status": "ok"
             },
             {
@@ -4011,7 +3898,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 678.05,
+              "latency_ms": 484.03,
               "search_status": "ok"
             },
             {
@@ -4035,7 +3922,7 @@
               "required_modules": [],
               "loaded_modules": [],
               "required_module_hit": null,
-              "latency_ms": 670.71,
+              "latency_ms": 429.15,
               "search_status": "ok"
             }
           ]

@@ -171,6 +171,8 @@ class AgentProfile:
     domain_tags: list[str] = field(default_factory=list)
     allowed_scopes: list[Scope | str] = field(default_factory=lambda: [Scope.GLOBAL, Scope.PROJECT])
     allow_out_of_profile: bool = False
+    strict_profile: bool = False
+    forbidden_tags: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

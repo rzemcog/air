@@ -69,6 +69,132 @@ _NEGATIVE_CUE_RE = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 
+_DOMAIN_TAG_RULES: tuple[tuple[tuple[str, ...], re.Pattern[str]], ...] = (
+    (
+        ("design",),
+        re.compile(
+            r"\b(?:design|designer|typography|icon|icons|palette|color|colors|layout|"
+            r"figma|brand|visual|motion|animation|token|tokens|aesthetic|editorial|illustration)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        ("ui",),
+        re.compile(
+            r"\b(?:ui|user\s+interface|component|components|button|buttons|form|forms|"
+            r"modal|dialog|toolbar|navbar|sidebar|interface)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        ("ux",),
+        re.compile(
+            r"\b(?:ux|user\s+experience|usability|heuristic|heuristics|gestalt|"
+            r"fitts|hick|wireframe|prototype|user\s+research|diary\s+study)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        ("frontend",),
+        re.compile(
+            r"\b(?:frontend|front-end|react|vue|svelte|nextjs|next\.js|html|dom|"
+            r"browser|web\s+app|web\s+ui|tailwind|viewport|pointer-events)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        ("css",),
+        re.compile(
+            r"\b(?:css|tailwind|scss|sass|stylesheet|flexbox|css\s+grid)\b|@theme\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        ("accessibility", "a11y"),
+        re.compile(
+            r"\b(?:accessibility|a11y|wcag|aria|screen\s+reader|keyboard\s+nav|contrast)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        ("slides", "presentations"),
+        re.compile(
+            r"\b(?:slides?|deck|presentation|presentations|reveal\.?js|powerpoint|pptx|keynote|storytelling)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        ("diagram", "diagrams"),
+        re.compile(
+            r"\b(?:diagram|diagrams|mermaid|excalidraw|flowchart|sequence\s+diagram|er\s+diagram|svg)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        ("docs", "writing"),
+        re.compile(
+            r"\b(?:docs|documentation|readme|markdown|changelog|explanatory|technical\s+writing|copywriting|prose|humanizer)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        ("backend",),
+        re.compile(
+            r"\b(?:backend|back-end|api|fastapi|django|flask|express|rest|graphql|grpc|microservice|microservices|server)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        ("python",),
+        re.compile(
+            r"\b(?:python|python3|pytest|pydantic|asyncio|pip|uv|ruff|mypy|stdlib)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        ("sql", "database"),
+        re.compile(
+            r"\b(?:sql|sqlite|sqlite3|postgres|postgresql|mysql|database|migrations?|alembic|prisma|etl|warehouse)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        ("security",),
+        re.compile(
+            r"\b(?:security|auth|oauth|jwt|rbac|xss|csrf|ssrf|injection|vulnerability|cve|secret|secrets|skillspector|sandbox|permission)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        ("architecture",),
+        re.compile(
+            r"\b(?:architecture|architect|system\s+design|boundary|boundaries|adr|monolith|modular)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        ("testing", "qa"),
+        re.compile(
+            r"\b(?:test|tests|testing|unittest|pytest|playwright|e2e|qa|quality\s+assurance|assertion|coverage|regression|lineage)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        ("devops", "infra"),
+        re.compile(
+            r"\b(?:devops|docker|kubernetes|k8s|kubectl|terraform|ci/cd|github\s+actions|gitlab\s+ci|helm|nginx|proxy|container|containers|networking)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        ("meta",),
+        re.compile(
+            r"\b(?:skill\s+creator|skill\s+editing|agent\s+skill|air\s+skills|mcp\s+server|subagent|workflow|orchestrat\w*|prompt\s+engineering|eval|benchmark)\b",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
 
 class TrustTier(str, Enum):
     """4-tier trust classification for enriched metadata."""
@@ -161,6 +287,7 @@ class EnrichedMetadata:
     reference_links: list[str] = field(default_factory=list)
     tool_hints: list[str] = field(default_factory=list)
     negative_cues: list[str] = field(default_factory=list)
+    domain_tags: list[str] = field(default_factory=list)
     section_count: int = 0
     records: list[EnrichmentRecord] = field(default_factory=list)
 
@@ -173,6 +300,7 @@ class EnrichedMetadata:
             "reference_links": list(self.reference_links),
             "tool_hints": list(self.tool_hints),
             "negative_cues": list(self.negative_cues),
+            "domain_tags": list(self.domain_tags),
             "section_count": self.section_count,
             "records": [rec.to_dict() for rec in self.records],
         }
@@ -272,6 +400,25 @@ def enrich_skill_deterministic(pkg: SkillPackage) -> EnrichedMetadata:
     tool_hints = _dedup_preserve(raw_tools)
     negative_cues = _dedup_preserve(raw_cues)
 
+    primary_signal_text = "\n".join(
+        [
+            pkg.skill_id,
+            pkg.skill_id.replace("-", " ").replace("_", " "),
+            pkg.name,
+            pkg.description,
+        ]
+    )
+    raw_domain_tags: list[str] = []
+    for tags, pattern in _DOMAIN_TAG_RULES:
+        if pattern.search(primary_signal_text):
+            raw_domain_tags.extend(tags)
+    if not raw_domain_tags:
+        fallback_signal_text = "\n".join([" ".join(tool_hints), " ".join(heading_aliases)])
+        for tags, pattern in _DOMAIN_TAG_RULES:
+            if pattern.search(fallback_signal_text):
+                raw_domain_tags.extend(tags)
+    domain_tags = _dedup_preserve(raw_domain_tags)
+
     records: list[EnrichmentRecord] = [
         EnrichmentRecord(
             enrichment_id=_make_enrichment_id(pkg.skill_id, source_hash, "heading_aliases", "h1_h3_headings"),
@@ -329,6 +476,20 @@ def enrich_skill_deterministic(pkg: SkillPackage) -> EnrichedMetadata:
             source_spans=[],
             can_block_delivery=False,
         ),
+        EnrichmentRecord(
+            enrichment_id=_make_enrichment_id(pkg.skill_id, source_hash, "domain_tags", "lexical_domain_rules"),
+            skill_id=pkg.skill_id,
+            source_skill_hash=source_hash,
+            trust_tier=TrustTier.DETERMINISTIC,
+            extractor_version=EXTRACTOR_VERSION,
+            derivation_method="lexical_domain_rules",
+            verification_status=VerificationStatus.UNVERIFIED,
+            application_authority=ApplicationAuthority.RANKING_HINT,
+            field_name="domain_tags",
+            value=domain_tags,
+            source_spans=[],
+            can_block_delivery=False,
+        ),
     ]
 
     if negative_cues:
@@ -357,6 +518,7 @@ def enrich_skill_deterministic(pkg: SkillPackage) -> EnrichedMetadata:
         reference_links=reference_links,
         tool_hints=tool_hints,
         negative_cues=negative_cues,
+        domain_tags=domain_tags,
         section_count=section_count,
         records=records,
     )

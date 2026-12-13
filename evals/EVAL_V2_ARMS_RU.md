@@ -8,8 +8,8 @@
 
 | Индекс | Конфигурация | Время сборки (с) | Размер `index.sqlite` (МБ) | Статус эмбеддингов |
 | --- | --- | ---: | ---: | --- |
-| Index 1 (Arms A, B) | `use_embeddings=True, index_modules=True, embed_modules=False` | 4.76 | 19.801 | `ok` (0/4723 mod vecs) |
-| Index 2 (Arm C) | `use_embeddings=True, index_modules=True, embed_modules=True` | 65.47 | 40.945 | `ok` (4723/4723 mod vecs) |
+| Index 1 (Arms A, B) | `use_embeddings=True, index_modules=True, embed_modules=False` | 4.64 | 19.801 | `ok` (0/4723 mod vecs) |
+| Index 2 (Arm C) | `use_embeddings=True, index_modules=True, embed_modules=True` | 66.16 | 40.945 | `ok` (4723/4723 mod vecs) |
 
 ## 2. Статистика детерминированного обогащения (`enrich_skill_deterministic`)
 
@@ -30,11 +30,11 @@
 | Selection Recall (TP / pos) | 100.0% (13/13, FN=0) | 92.3% (12/13, FN=1) | 100.0% (13/13, FN=0) |
 | Multi-skill (все gold выбраны) | 1/2 | 1/2 | 1/2 |
 | Hard-Negative Precision (`NO_SKILL_NEEDED`) | 66.7% (2/3, FP=1) | 66.7% (2/3, FP=1) | 33.3% (1/3, FP=2) |
-| Out-of-Profile Precision (`NO_SKILL_NEEDED`) | 0.0% (0/2, FP=2) | 0.0% (0/2, FP=2) | 0.0% (0/2, FP=2) |
+| Out-of-Profile Precision (`NO_SKILL_NEEDED`) | 100.0% (2/2, FP=0) | 100.0% (2/2, FP=0) | 100.0% (2/2, FP=0) |
 | Monolithic-Tail Recall (Sel / R@1 / R@5) | R@1=1/2, R@5=2/2, Sel=2/2 | R@1=1/2, R@5=1/2, Sel=1/2 | R@1=2/2, R@5=2/2, Sel=2/2 |
 | Reference-Only Recall (Sel / R@1 / R@5) | R@1=3/3, R@5=3/3, Sel=3/3 | R@1=3/3, R@5=3/3, Sel=3/3 | R@1=3/3, R@5=3/3, Sel=3/3 |
 | Required Module Hit Rate | 100.0% (3/3) | 100.0% (3/3) | 100.0% (3/3) |
-| Query Latency p50 / p95 (мс) | 104.7 / 252.3 | 134.4 / 316.0 | 803.9 / 1061.4 |
+| Query Latency p50 / p95 (мс) | 95.5 / 296.8 | 115.4 / 270.9 | 461.4 / 667.6 |
 
 ### Расхождения по кейсам (`dev`)
 
@@ -44,8 +44,6 @@
 - `D-05` (monolithic-tail, expected=SELECT, gold=['better-accessibility']): Arm A -> SELECT ['better-accessibility', 'better-ui', 'a11y-audit'] (mod=None); Arm B -> SELECT ['better-accessibility', 'diagram-design', 'proximity-dock-magnification'] (mod=None); Arm C -> SELECT ['better-accessibility', 'diagram-design', 'better-ui'] (mod=None).
 - `D-06` (monolithic-tail, expected=SELECT, gold=['readable-explanatory-docs']): Arm A -> SELECT ['coordination-center-map-writing', 'readable-explanatory-docs', 'critical-thinking'] (mod=None); Arm B -> SELECT ['coordination-center-map-writing', 'meaning-first-communication', 'task-atomicity'] (mod=None); Arm C -> SELECT ['readable-explanatory-docs', 'coordination-center-map-writing', 'meaning-first-communication'] (mod=None).
 - `D-09` (reference-only, expected=SELECT, gold=['presentation-storytelling-workflows']): Arm A -> SELECT ['presentation-storytelling-workflows', 'parallel-concepts', 'design-strategy-and-leadership'] (mod=True); Arm B -> SELECT ['presentation-storytelling-workflows', 'design-strategy-and-leadership', 'logo-design'] (mod=True); Arm C -> SELECT ['presentation-storytelling-workflows', 'logo-design', 'diagram-design'] (mod=True).
-- `D-10` (out-of-profile, expected=NO_SKILL_NEEDED, gold=[]): Arm A -> SELECT ['design-tokens', 'diagram-design', 'figma-integration'] (mod=None); Arm B -> SELECT ['design-tokens', 'figma-integration', 'brandkit'] (mod=None); Arm C -> SELECT ['design-tokens', 'figma-integration', 'diagram-design'] (mod=None).
-- `D-11` (out-of-profile, expected=NO_SKILL_NEEDED, gold=[]): Arm A -> SELECT ['ux-laws-and-gestalt', 'interfaces-that-feel', 'proximity-dock-magnification'] (mod=None); Arm B -> SELECT ['ux-laws-and-gestalt', 'interfaces-that-feel', 'proximity-dock-magnification'] (mod=None); Arm C -> SELECT ['ux-laws-and-gestalt', 'better-interface', 'interfaces-that-feel'] (mod=None).
 - `D-12` (multi-skill, expected=SELECT, gold=['design-tokens', 'token-build']): Arm A -> SELECT ['token-build', 'design-tokens', 'figma-integration'] (mod=None); Arm B -> SELECT ['token-build', 'figma-integration', 'design-tokens'] (mod=None); Arm C -> SELECT ['token-build', 'design-tokens', 'figma-integration'] (mod=None).
 - `D-13` (multi-skill, expected=SELECT, gold=['architect-first', 'architecture-roast']): Arm A -> SELECT ['task-atomicity', 'architecture-roast', 'improve-codebase-architecture'] (mod=None); Arm B -> SELECT ['task-atomicity', 'architecture-roast', 'improve-codebase-architecture'] (mod=None); Arm C -> SELECT ['architecture-roast', 'task-atomicity', 'improve-codebase-architecture'] (mod=None).
 - `D-14` (explicit, expected=SELECT, gold=['better-interface']): Arm A -> SELECT ['better-interface', 'better-writing', 'better-layout'] (mod=None); Arm B -> SELECT ['better-interface', 'better-writing', 'better-layout'] (mod=None); Arm C -> SELECT ['better-interface', 'better-accessibility', 'better-layout'] (mod=None).
@@ -54,15 +52,9 @@
 
 ### Ошибки и промахи (`dev`)
 
-- [Arm A] `D-10` (out-of-profile): FP — verdict=`SELECT`, selected=['design-tokens', 'diagram-design', 'figma-integration']
-- [Arm A] `D-11` (out-of-profile): FP — verdict=`SELECT`, selected=['ux-laws-and-gestalt', 'interfaces-that-feel', 'proximity-dock-magnification']
 - [Arm A] `D-17` (hard-negative): FP — verdict=`SELECT`, selected=['figma-integration']
 - [Arm B] `D-06` (monolithic-tail): FN — verdict=`SELECT`, selected=['coordination-center-map-writing', 'meaning-first-communication', 'task-atomicity'], top5=['coordination-center-map-writing', 'meaning-first-communication', 'task-atomicity', 'diagram-design-ru', 'ste80-humanizer'], gold=['readable-explanatory-docs']
-- [Arm B] `D-10` (out-of-profile): FP — verdict=`SELECT`, selected=['design-tokens', 'figma-integration', 'brandkit']
-- [Arm B] `D-11` (out-of-profile): FP — verdict=`SELECT`, selected=['ux-laws-and-gestalt', 'interfaces-that-feel', 'proximity-dock-magnification']
 - [Arm B] `D-17` (hard-negative): FP — verdict=`SELECT`, selected=['figma-integration']
-- [Arm C] `D-10` (out-of-profile): FP — verdict=`SELECT`, selected=['design-tokens', 'figma-integration', 'diagram-design']
-- [Arm C] `D-11` (out-of-profile): FP — verdict=`SELECT`, selected=['ux-laws-and-gestalt', 'better-interface', 'interfaces-that-feel']
 - [Arm C] `D-17` (hard-negative): FP — verdict=`SELECT`, selected=['figma-integration']
 - [Arm C] `D-18` (hard-negative): FP — verdict=`SELECT`, selected=['ste80-humanizer', 'sepia']
 
@@ -75,11 +67,11 @@
 | Selection Recall (TP / pos) | 86.7% (13/15, FN=2) | 86.7% (13/15, FN=2) | 100.0% (15/15, FN=0) |
 | Multi-skill (все gold выбраны) | 2/2 | 2/2 | 2/2 |
 | Hard-Negative Precision (`NO_SKILL_NEEDED`) | 66.7% (2/3, FP=1) | 66.7% (2/3, FP=1) | 66.7% (2/3, FP=1) |
-| Out-of-Profile Precision (`NO_SKILL_NEEDED`) | 0.0% (0/2, FP=2) | 0.0% (0/2, FP=2) | 0.0% (0/2, FP=2) |
+| Out-of-Profile Precision (`NO_SKILL_NEEDED`) | 100.0% (2/2, FP=0) | 100.0% (2/2, FP=0) | 100.0% (2/2, FP=0) |
 | Monolithic-Tail Recall (Sel / R@1 / R@5) | R@1=2/3, R@5=2/3, Sel=2/3 | R@1=2/3, R@5=3/3, Sel=2/3 | R@1=3/3, R@5=3/3, Sel=3/3 |
 | Reference-Only Recall (Sel / R@1 / R@5) | R@1=2/4, R@5=4/4, Sel=3/4 | R@1=3/4, R@5=4/4, Sel=3/4 | R@1=4/4, R@5=4/4, Sel=4/4 |
 | Required Module Hit Rate | 75.0% (3/4) | 75.0% (3/4) | 100.0% (4/4) |
-| Query Latency p50 / p95 (мс) | 139.3 / 230.1 | 130.9 / 212.0 | 772.2 / 1011.8 |
+| Query Latency p50 / p95 (мс) | 73.4 / 94.6 | 110.3 / 136.0 | 450.7 / 616.9 |
 
 ### Расхождения по кейсам (`holdout`)
 
@@ -94,7 +86,6 @@
 - `H-09` (reference-only, expected=SELECT, gold=['craft']): Arm A -> SELECT ['accesslint-workflow', 'shadcnspace', 'local-instances'] (mod=False); Arm B -> SELECT ['accesslint-workflow', 'portable-plugin-development', 'shadcnspace'] (mod=False); Arm C -> SELECT ['craft', 'accesslint-workflow', 'shadcnspace'] (mod=True).
 - `H-10` (reference-only, expected=SELECT, gold=['design-ops-and-delivery']): Arm A -> SELECT ['to-spec', 'icon-design', 'design-ops-and-delivery'] (mod=True); Arm B -> SELECT ['design-ops-and-delivery', 'icon-design', 'figma-designer'] (mod=True); Arm C -> SELECT ['design-ops-and-delivery', 'icon-design', 'figma-designer'] (mod=True).
 - `H-11` (reference-only, expected=SELECT, gold=['skill-adaptation']): Arm A -> SELECT ['skill-adaptation', 'taste-skill', 'skill-editing'] (mod=True); Arm B -> SELECT ['skill-adaptation', 'taste-skill', 'revealjs'] (mod=True); Arm C -> SELECT ['skill-adaptation', 'taste-skill', 'skill-editing'] (mod=True).
-- `H-13` (out-of-profile, expected=NO_SKILL_NEEDED, gold=[]): Arm A -> SELECT ['stageshow', 'reanimate', 'casberry-particle-simulation'] (mod=None); Arm B -> SELECT ['stageshow', 'reanimate', 'casberry-particle-simulation'] (mod=None); Arm C -> SELECT ['reanimate', 'vibeprompts', 'm3e-canvas-screen-to-prompt'] (mod=None).
 - `H-14` (multi-skill, expected=SELECT, gold=['to-spec', 'to-tickets']): Arm A -> SELECT ['to-tickets', 'to-spec', 'implement'] (mod=None); Arm B -> SELECT ['to-tickets', 'to-spec', 'wayfinder'] (mod=None); Arm C -> SELECT ['to-tickets', 'feedback-to-remediation-plan', 'to-spec'] (mod=None).
 - `H-15` (multi-skill, expected=SELECT, gold=['critical-thinking', 'reuse-before-research']): Arm A -> SELECT ['task-atomicity', 'critical-thinking', 'reuse-before-research'] (mod=None); Arm B -> SELECT ['task-atomicity', 'critical-thinking', 'reuse-before-research'] (mod=None); Arm C -> SELECT ['critical-thinking', 'task-atomicity', 'reuse-before-research'] (mod=None).
 - `H-16` (explicit, expected=SELECT, gold=['skillspector']): Arm A -> SELECT ['skillspector', 'skill-adaptation', 'air-skills-management'] (mod=None); Arm B -> SELECT ['skillspector', 'skill-adaptation', 'air-skills-management'] (mod=None); Arm C -> SELECT ['skillspector', 'air-skills-management', 'skill-adaptation'] (mod=None).
@@ -105,15 +96,9 @@
 
 - [Arm A] `H-07` (monolithic-tail): FN — verdict=`SELECT`, selected=['release-evidence-gate'], top5=['goal-fidelity-execution', 'atomic-plan-execution', 'release-evidence-gate', 'ui-quality-audit', 'tdd'], gold=['unslop-ui']
 - [Arm A] `H-09` (reference-only): FN — verdict=`SELECT`, selected=['accesslint-workflow', 'shadcnspace', 'local-instances'], top5=['accesslint-workflow', 'shadcnspace', 'local-instances', 'portable-plugin-development', 'craft'], gold=['craft']
-- [Arm A] `H-12` (out-of-profile): FP — verdict=`SELECT`, selected=['minicharts', 'data-dashboard']
-- [Arm A] `H-13` (out-of-profile): FP — verdict=`SELECT`, selected=['stageshow', 'reanimate', 'casberry-particle-simulation']
 - [Arm A] `H-18` (hard-negative): FP — verdict=`SELECT`, selected=['chatgpt-multi-instance', 'skillspector', 'docker-operations']
 - [Arm B] `H-07` (monolithic-tail): FN — verdict=`SELECT`, selected=['release-evidence-gate'], top5=['goal-fidelity-execution', 'ux-synthesis-and-mapping', 'atomic-plan-execution', 'unslop-ui', 'craft'], gold=['unslop-ui']
 - [Arm B] `H-09` (reference-only): FN — verdict=`SELECT`, selected=['accesslint-workflow', 'portable-plugin-development', 'shadcnspace'], top5=['accesslint-workflow', 'craft', 'portable-plugin-development', 'figma-integration', 'air-skills-management'], gold=['craft']
-- [Arm B] `H-12` (out-of-profile): FP — verdict=`SELECT`, selected=['minicharts', 'data-dashboard']
-- [Arm B] `H-13` (out-of-profile): FP — verdict=`SELECT`, selected=['stageshow', 'reanimate', 'casberry-particle-simulation']
 - [Arm B] `H-18` (hard-negative): FP — verdict=`SELECT`, selected=['chatgpt-multi-instance', 'docker-operations', 'local-instances']
-- [Arm C] `H-12` (out-of-profile): FP — verdict=`SELECT`, selected=['minicharts', 'data-dashboard']
-- [Arm C] `H-13` (out-of-profile): FP — verdict=`SELECT`, selected=['reanimate', 'vibeprompts', 'm3e-canvas-screen-to-prompt']
 - [Arm C] `H-18` (hard-negative): FP — verdict=`SELECT`, selected=['chatgpt-multi-instance', 'local-instances', 'docker-operations']
 

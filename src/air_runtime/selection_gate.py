@@ -8,7 +8,8 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Sequence
 
-from .indexer import SearchCandidate, SearchResult
+from .enrichment import enrich_skill_deterministic
+from .indexer import SearchCandidate, SearchResult, _extract_domain_tags
 from .models import (
     AgentProfile,
     PolicyModality,
@@ -60,6 +61,21 @@ def _rule_in_profile_scopes(rule: PolicyRule, profile: AgentProfile | None) -> b
         return True
     allowed = {_scope_value(s) for s in profile.allowed_scopes}
     return _scope_value(rule.scope) in allowed
+
+
+def _merge_domain_tags(*tag_lists: Sequence[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for tags in tag_lists:
+        for tag in tags:
+            cleaned = str(tag).strip()
+            if not cleaned:
+                continue
+            low = cleaned.lower()
+            if low not in seen:
+                seen.add(low)
+                out.append(cleaned)
+    return out
 
 
 @dataclass(frozen=True)
@@ -133,6 +149,22 @@ class SelectionGate:
                 if dup_of:
                     return f"dup:{dup_of}"
         return None
+
+    def _effective_domain_tags(
+        self,
+        cand: SearchCandidate,
+        pkg: SkillPackage | None,
+        registry: SkillsRegistry | None,
+    ) -> list[str]:
+        explicit_pkg_tags = _extract_domain_tags(pkg) if pkg is not None else []
+        det_tags: list[str] = []
+        if registry is not None:
+            enriched_dict = registry.get_enriched_metadata(cand.skill_id, cand.version)
+            if isinstance(enriched_dict, dict) and isinstance(enriched_dict.get("domain_tags"), list):
+                det_tags = [str(t) for t in enriched_dict["domain_tags"]]
+        if not det_tags and pkg is not None:
+            det_tags = enrich_skill_deterministic(pkg).domain_tags
+        return _merge_domain_tags(cand.domain_tags, explicit_pkg_tags, det_tags)
 
     def select(
         self,
@@ -303,18 +335,34 @@ class SelectionGate:
                 rejected.append(_reject_entry(cand, f"policy_forbid:{rule.rule_id}:{rule.reason}"))
                 continue
 
-            # Profile out-of-profile check when allow_out_of_profile=False
+            effective_tags = self._effective_domain_tags(cand, pkg, registry)
+            effective_tags_lower = {t.lower() for t in effective_tags}
+
             if (
                 profile is not None
-                and not profile.allow_out_of_profile
+                and profile.forbidden_tags
+                and effective_tags_lower
+                and not require_rules
+            ):
+                forbidden_lower = {t.strip().lower() for t in profile.forbidden_tags if str(t).strip()}
+                if effective_tags_lower & forbidden_lower:
+                    rejected.append(_reject_entry(cand, "forbidden_profile_tag"))
+                    continue
+
+            # Profile out-of-profile check: opt-in strict_profile=True or legacy allow_out_of_profile=False
+            if (
+                profile is not None
                 and profile.domain_tags
-                and cand.domain_tags
-                and not ({t.lower() for t in profile.domain_tags} & {t.lower() for t in cand.domain_tags})
+                and not ({t.lower() for t in profile.domain_tags} & effective_tags_lower)
                 and not cand.exact_match
                 and not require_rules
             ):
-                rejected.append(_reject_entry(cand, "out_of_profile_disallowed"))
-                continue
+                if profile.strict_profile:
+                    rejected.append(_reject_entry(cand, "out_of_profile"))
+                    continue
+                if effective_tags_lower and not profile.allow_out_of_profile:
+                    rejected.append(_reject_entry(cand, "out_of_profile_disallowed"))
+                    continue
 
             is_required = bool(require_rules)
             is_preferred = bool(prefer_rules)

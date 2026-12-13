@@ -30,6 +30,11 @@ _TOOLS_SCHEMA: list[dict[str, Any]] = [
                     "items": {"type": "string"},
                     "description": "Optional agent domain tags for profile-aware ranking",
                 },
+                "strict_profile": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "When true with profile_tags, reject candidates whose domain tags have no overlap with profile_tags",
+                },
                 "top_k": {
                     "type": "integer",
                     "default": 5,
@@ -283,12 +288,15 @@ class AIRMcpServer:
         if not query:
             raise ValueError("query must be a non-empty string")
         raw_tags = args.get("profile_tags")
+        strict_profile = bool(args.get("strict_profile", False))
         profile: AgentProfile | None = None
         if isinstance(raw_tags, list) and raw_tags:
             profile = AgentProfile(
                 profile_id="mcp",
                 name="mcp",
                 domain_tags=[str(t) for t in raw_tags],
+                allow_out_of_profile=not strict_profile,
+                strict_profile=strict_profile,
             )
         top_k = int(args.get("top_k") or 5)
         allow_fts_fallback = bool(args.get("allow_fts_fallback", True))

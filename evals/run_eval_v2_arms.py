@@ -85,7 +85,7 @@ def _import_all_skills(core: AIRCore, discovered: list[tuple[str, Path]]) -> tup
     return imported, errors
 
 
-def _make_profile(raw: dict[str, Any] | None) -> AgentProfile | None:
+def _make_profile(raw: dict[str, Any] | None, *, strict_profile: bool = False) -> AgentProfile | None:
     if not raw:
         return None
     pid = str(raw["profile_id"])
@@ -94,6 +94,7 @@ def _make_profile(raw: dict[str, Any] | None) -> AgentProfile | None:
         name=str(raw.get("name", pid)),
         domain_tags=[str(t) for t in raw.get("domain_tags", [])],
         allow_out_of_profile=bool(raw.get("allow_out_of_profile", False)),
+        strict_profile=strict_profile,
     )
 
 
@@ -207,7 +208,12 @@ def _evaluate_arm(
         acceptable_alts = list(case.get("acceptable_alternatives", []))
         valid_targets = set(gold_skills) | set(acceptable_alts)
         required_modules = list(case.get("required_modules", []))
-        profile = _make_profile(case.get("agent_profile"))
+        raw_profile = case.get("agent_profile")
+        has_profile_tags = bool(isinstance(raw_profile, dict) and raw_profile.get("domain_tags"))
+        profile = _make_profile(
+            raw_profile,
+            strict_profile=(category == "out-of-profile" and has_profile_tags),
+        )
 
         t0 = time.perf_counter()
         search_result = core.index.search(
