@@ -114,7 +114,12 @@ _TOOLS_SCHEMA: list[dict[str, Any]] = [
     },
     {
         "name": "air_session_status",
-        "description": "Return session state, loaded skills, index revision, and Ollama health.",
+        "description": (
+            "Return session state, loaded skills, index revision, Ollama health, and "
+            "policy_status (changed/removed SHA-256 fingerprint diff for shared policies) "
+            "so agents can verify after context compaction whether policy files changed "
+            "without re-reading unchanged files."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {

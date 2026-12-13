@@ -54,14 +54,37 @@ def _score_module(module: SkillModule, query_tokens: set[str]) -> tuple[int, int
     return (score, heading_hits)
 
 
+def _lookup_section_dense_score(
+    heading: str,
+    section_dense_scores: dict[str, float] | None,
+) -> float | None:
+    """Look up cosine similarity for a SKILL.md section heading from section_dense_scores."""
+    if not section_dense_scores:
+        return None
+    raw = heading.strip()
+    norm = raw.lower()
+    for key in (
+        f"SKILL.md#{raw}",
+        f"SKILL.md#{norm}",
+        f"skill.md#{norm}",
+        raw,
+        norm,
+    ):
+        if key in section_dense_scores:
+            return float(section_dense_scores[key])
+    return None
+
+
 def _slice_monolithic_body(
     body: str,
     *,
     query: str,
     query_tokens: set[str],
     threshold_chars: int = 10000,
-    body_budget_chars: int = 10000,
+    body_budget_chars: int = 6000,
     empty_query_budget_chars: int = 6000,
+    section_dense_scores: dict[str, float] | None = None,
+    min_module_similarity: float = 0.45,
 ) -> tuple[str, list[str]]:
     """Slice a monolithic SKILL.md body into Preamble + relevant sections + TOC."""
     sections = extract_markdown_sections(body, rel_path="SKILL.md")
@@ -73,17 +96,61 @@ def _slice_monolithic_body(
     current_chars = len(sections[0].text)
 
     if query.strip():
-        scored: list[tuple[int, int, int]] = []
+        lex_scored: list[tuple[int, int, int]] = []
         for idx in range(1, len(sections)):
             sc, heading_hits = _score_module(sections[idx], query_tokens)
             if sc > 0:
-                scored.append((sc, heading_hits, idx))
-        scored.sort(key=lambda x: (-x[0], -x[1], x[2]))
-        for _, _, idx in scored:
+                lex_scored.append((sc, heading_hits, idx))
+        lex_scored.sort(key=lambda x: (-x[0], -x[1], x[2]))
+        lex_rank_by_idx: dict[int, int] = {
+            idx: rank for rank, (_, _, idx) in enumerate(lex_scored, start=1)
+        }
+
+        dense_scored: list[tuple[float, int]] = []
+        if section_dense_scores:
+            for idx in range(1, len(sections)):
+                dense_s = _lookup_section_dense_score(sections[idx].heading, section_dense_scores)
+                if dense_s is not None and dense_s > 0.0:
+                    dense_scored.append((dense_s, idx))
+        dense_scored.sort(key=lambda x: (-x[0], x[1]))
+        dense_rank_by_idx: dict[int, int] = {
+            idx: rank for rank, (_, idx) in enumerate(dense_scored, start=1)
+        }
+        dense_score_by_idx: dict[int, float] = {idx: sc for sc, idx in dense_scored}
+
+        fused_sections: list[tuple[float, int]] = []
+        for idx in range(1, len(sections)):
+            lex_r = lex_rank_by_idx.get(idx)
+            dense_r = dense_rank_by_idx.get(idx)
+            dense_s = dense_score_by_idx.get(idx)
+
+            rrf = 0.0
+            if lex_r is not None:
+                rrf += 1.0 / (_RRF_K + lex_r)
+            if dense_r is not None:
+                rrf += 1.0 / (_RRF_K + dense_r)
+                if dense_s is not None and dense_s >= 0.50:
+                    rrf += (dense_s - 0.50) * 0.15
+                elif dense_s is not None and dense_s < min_module_similarity:
+                    rrf *= 0.30
+
+            if rrf > 0.0:
+                fused_sections.append((rrf, idx))
+
+        fused_sections.sort(key=lambda x: (-x[0], x[1]))
+        for _, idx in fused_sections:
             sec_len = len(sections[idx].text)
             if current_chars + sec_len + 2 <= body_budget_chars:
                 selected_indices.append(idx)
                 current_chars += sec_len + 2
+
+        if selected_indices == [0] and fused_sections:
+            top_idx = fused_sections[0][1]
+            top_len = len(sections[top_idx].text)
+            if current_chars + top_len + 2 <= max(body_budget_chars, 8000):
+                selected_indices.append(top_idx)
+                current_chars += top_len + 2
+
         toc_header = "## Available Sections (omitted — pass query or full_body=true)"
     else:
         empty_budget = min(empty_query_budget_chars, body_budget_chars)
@@ -175,7 +242,7 @@ class SelectiveLoader:
         mandatory_refs: Sequence[str] = (),
         full_body: bool = False,
         monolith_threshold_chars: int | None = None,
-        body_budget_chars: int = 10000,
+        body_budget_chars: int = 6000,
     ) -> LoadResult:
         """Load selected skills pinned by version, selecting only relevant references/ modules."""
         query_tokens = _tokenize(query)
@@ -183,6 +250,8 @@ class SelectiveLoader:
         trace_events: list[TraceEvent] = []
         total_loaded = 0
         total_full = 0
+        cached_query_vec: list[float] | None = None
+        embed_attempted = False
 
         for item in selections:
             if isinstance(item, SearchCandidate):
@@ -208,6 +277,11 @@ class SelectiveLoader:
             module_scores: dict[str, float] = {}
             abstained_reason: str | None = None
             mandatory_paths = _detect_mandatory_refs(pkg.body, mandatory_refs)
+            effective_threshold = (
+                self.monolith_threshold_chars
+                if monolith_threshold_chars is None
+                else int(monolith_threshold_chars)
+            )
             use_hybrid = (
                 hybrid_mode
                 if hybrid_mode is not None
@@ -217,7 +291,29 @@ class SelectiveLoader:
                 )
             )
 
-            if max_ref_modules > 0 and all_modules:
+            need_ref_cands = max_ref_modules > 0 and bool(all_modules)
+            need_body_cands = (not full_body) and len(pkg.body) > effective_threshold
+            mod_cands: list[ModuleCandidate] = []
+            if use_hybrid and self.index is not None and query.strip() and (need_ref_cands or need_body_cands):
+                if self.embed_client is not None and not embed_attempted:
+                    embed_attempted = True
+                    try:
+                        embed_res = self.embed_client.embed([query])
+                        if embed_res.vectors:
+                            cached_query_vec = embed_res.vectors[0]
+                    except EmbeddingUnavailableError:
+                        cached_query_vec = None
+
+                body_sec_count = len(pkg.body_sections) if pkg.body_sections else 0
+                mod_cands = self.index.search_modules(
+                    query,
+                    skill_id=pkg.skill_id,
+                    top_k=max(len(all_modules) * 3, body_sec_count * 2, 50),
+                    use_embeddings=(cached_query_vec is not None),
+                    query_vector=cached_query_vec,
+                )
+
+            if need_ref_cands:
                 scored = [
                     (idx, mod, _score_module(mod, query_tokens))
                     for idx, mod in enumerate(all_modules)
@@ -229,12 +325,6 @@ class SelectiveLoader:
                     lex_rank_by_idx: dict[int, int] = {
                         idx: rank for rank, (idx, _, _) in enumerate(positive, start=1)
                     }
-                    mod_cands = self.index.search_modules(
-                        query,
-                        skill_id=pkg.skill_id,
-                        top_k=max(len(all_modules) * 3, 20),
-                        use_embeddings=(self.embed_client is not None),
-                    )
                     ref_cands = [mc for mc in mod_cands if mc.section_kind == "reference"]
                     cand_by_key: dict[tuple[str, str], ModuleCandidate] = {
                         (mc.rel_path, mc.content_hash): mc for mc in ref_cands
@@ -344,11 +434,19 @@ class SelectiveLoader:
                 )
             )
 
-            effective_threshold = (
-                self.monolith_threshold_chars
-                if monolith_threshold_chars is None
-                else int(monolith_threshold_chars)
-            )
+            section_dense_scores: dict[str, float] = {}
+            if need_body_cands and mod_cands:
+                for mc in mod_cands:
+                    if (
+                        mc.section_kind == "body_section"
+                        and mc.rel_path == "SKILL.md"
+                        and mc.dense_score is not None
+                    ):
+                        norm_key = f"SKILL.md#{mc.heading.strip().lower()}"
+                        prev = section_dense_scores.get(norm_key)
+                        if prev is None or float(mc.dense_score) > prev:
+                            section_dense_scores[norm_key] = float(mc.dense_score)
+
             if full_body:
                 effective_body = pkg.body
                 section_headings = [
@@ -361,6 +459,8 @@ class SelectiveLoader:
                     query_tokens=query_tokens,
                     threshold_chars=effective_threshold,
                     body_budget_chars=body_budget_chars,
+                    section_dense_scores=section_dense_scores or None,
+                    min_module_similarity=min_module_similarity,
                 )
 
             full_body_chars = len(pkg.body)

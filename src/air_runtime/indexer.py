@@ -906,6 +906,7 @@ class SkillIndex:
         skill_id: str | None = None,
         top_k: int = 10,
         use_embeddings: bool = True,
+        query_vector: list[float] | None = None,
     ) -> list[ModuleCandidate]:
         """Search indexed SKILL.md sections and references/*.md modules via RRF."""
         with self._connect() as conn:
@@ -915,6 +916,7 @@ class SkillIndex:
                 skill_id=skill_id,
                 top_k=top_k,
                 use_embeddings=use_embeddings,
+                query_vector=query_vector,
             )
 
     def search(

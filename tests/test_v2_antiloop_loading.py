@@ -8,8 +8,11 @@ import unittest
 from pathlib import Path
 
 from air_runtime.core import AIRCore
-from air_runtime.loader import SelectiveLoader
+from air_runtime.embeddings import EmbedResult, EmbeddingUnavailableError, normalize_vector
+from air_runtime.indexer import SkillIndex
+from air_runtime.loader import SelectiveLoader, _slice_monolithic_body
 from air_runtime.mcp_server import AIRMcpServer
+from air_runtime.registry import SkillsRegistry
 
 
 def _write_skill(
@@ -287,6 +290,118 @@ class TestWave11PolicyStatusFingerprints(unittest.TestCase):
             self.assertTrue(ro_status["first_seen"])
             self.assertEqual(ro_status["tracked_count"], 1)
             self.assertFalse(core.session_store._session_path("default").exists())
+
+
+class _MockSectionEmbedClient:
+    """Deterministic orthogonal-basis mock embedder for Wave 12 section slicing tests."""
+
+    def __init__(self, *, fail_on_query: bool = False) -> None:
+        self.model = "mock-wave12"
+        self.fail_on_query = fail_on_query
+        self.embed_calls: list[list[str]] = []
+
+    @staticmethod
+    def _vec_for_text(text: str) -> list[float]:
+        low = text.lower()
+        v0 = 1.0 if ("release" in low or "rollback" in low or "откат" in low or "релиза" in low) else 0.0
+        v1 = 1.0 if ("oauth" in low or "pkce" in low or "токен" in low) else 0.0
+        v2 = 1.0 if ("database" in low or "alembic" in low or "миграция" in low) else 0.0
+        v3 = 1.0 if ("kubernetes" in low or "autoscaling" in low or "масштабирование" in low) else 0.0
+        if v0 == 0.0 and v1 == 0.0 and v2 == 0.0 and v3 == 0.0:
+            v3 = 0.05
+        return [v0, v1, v2, v3]
+
+    def embed(self, texts: list[str]) -> EmbedResult:
+        self.embed_calls.append(list(texts))
+        if self.fail_on_query:
+            raise EmbeddingUnavailableError("simulated ollama down")
+        vecs = [normalize_vector(self._vec_for_text(t)) for t in texts]
+        return EmbedResult(vectors=vecs, model_id=self.model, dim=4)
+
+
+class TestWave12HybridSectionSlicing(unittest.TestCase):
+    def test_hybrid_section_slicing_zero_lexical_overlap_single_embed_and_degraded_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            src_dir = tmp_path / "src"
+            mono_body = _build_monolithic_body()
+            self.assertGreater(len(mono_body), 12000)
+            sdir = _write_skill(src_dir, "mono-hybrid", mono_body)
+            refs_dir = sdir / "references"
+            refs_dir.mkdir(parents=True, exist_ok=True)
+            (refs_dir / "rollback-checklist.md").write_text(
+                "# Rollback Checklist\nVerify canary rollback metrics.\n",
+                encoding="utf-8",
+            )
+
+            embedder = _MockSectionEmbedClient()
+            ws = tmp_path / "air_ws"
+            reg = SkillsRegistry(ws)
+            reg.import_skill(sdir, activate=True)
+            idx = SkillIndex(ws / "index.sqlite", embed_client=embedder)
+            idx.sync_from_registry(reg, use_embeddings=True, index_modules=True, embed_modules=True)
+
+            # Reset call counter after indexing
+            embedder.embed_calls.clear()
+
+            loader = SelectiveLoader(reg, embed_client=embedder, index=idx)
+            # Zero lexical overlap RU query ("откат релиза") -> matches "## Release Rollback" via module_vectors
+            res = loader.load(["mono-hybrid"], query="откат релиза", max_ref_modules=1)
+            loaded = res.skills[0]
+            self.assertEqual(len(embedder.embed_calls), 1, "Ollama embed must be called at most once per load()")
+            self.assertIn("Always follow core safety", loaded.body)
+            self.assertIn("## Release Rollback", loaded.body)
+            self.assertNotIn("## Database Migration", loaded.body)
+            self.assertIn("## Available Sections (omitted", loaded.body)
+            self.assertLessEqual(loaded.loaded_chars, 8000)
+            self.assertGreater(loaded.saved_chars, 0)
+
+            # Degraded fallback when embedder raises EmbeddingUnavailableError: falls back to lexical scoring
+            failing_embedder = _MockSectionEmbedClient(fail_on_query=True)
+            degraded_loader = SelectiveLoader(
+                reg,
+                embed_client=failing_embedder,
+                index=idx,
+            )
+            lex_res = degraded_loader.load(["mono-hybrid"], query="GraphQL Caching dataloader", max_ref_modules=1)
+            lex_loaded = lex_res.skills[0]
+            self.assertIn("## GraphQL Caching", lex_loaded.body)
+            self.assertLessEqual(len(lex_loaded.body), 8000)
+            self.assertGreater(lex_loaded.saved_chars, 0)
+
+    def test_slice_monolithic_body_includes_top_section_up_to_8000_cap_when_preamble_plus_section_exceeds_6000(self) -> None:
+        preamble = "P" * 2000
+        sec1 = "## Alpha Section\n\n" + ("alpha " * 700)  # ~4220 chars; 2000 + 4220 + 2 = 6222 > 6000, <= 8000
+        sec2 = "## Beta Section\n\n" + ("beta " * 900)
+        sec3 = "## Gamma Section\n\n" + ("gamma " * 900)
+        body = "\n\n".join([preamble, sec1, sec2, sec3])
+        self.assertGreater(len(body), 10000)
+
+        sliced, _ = _slice_monolithic_body(
+            body,
+            query="alpha",
+            query_tokens={"alpha"},
+            body_budget_chars=6000,
+        )
+        self.assertIn("## Alpha Section", sliced)
+        self.assertNotIn("## Beta Section", sliced)
+        self.assertIn("## Available Sections (omitted", sliced)
+
+    def test_mcp_air_session_status_description_mentions_policy_status(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            core = AIRCore(Path(tmp) / "air", use_embeddings=False)
+            mcp = AIRMcpServer(core)
+            tools_resp = mcp.handle_message(
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+            )
+            assert tools_resp is not None
+            status_tool = next(
+                t for t in tools_resp["result"]["tools"] if t["name"] == "air_session_status"
+            )
+            desc = status_tool["description"]
+            self.assertIn("policy_status", desc)
+            self.assertIn("changed", desc)
+            self.assertIn("removed", desc)
 
 
 if __name__ == "__main__":
