@@ -336,6 +336,7 @@ class AIRCore:
         embed_modules: bool | None = None,
         vocabulary: Vocabulary | None = None,
         policy_engine: PolicyEngine | None = None,
+        shared_policies_dir: Path | str | None = None,
     ) -> None:
         self.workspace_dir = Path(workspace_dir).resolve()
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
@@ -410,6 +411,11 @@ class AIRCore:
         self.trace_logger = TraceLogger(self.workspace_dir / "trace.jsonl")
         self.policies: list[PolicyRule] = list(policies)
         self.policy_engine: PolicyEngine = policy_engine or PolicyEngine(vocabulary=vocabulary)
+        if shared_policies_dir is not None:
+            self.shared_policies_dir: Path | None = Path(shared_policies_dir).resolve()
+        else:
+            default_shared = self.workspace_dir.parent / "shared"
+            self.shared_policies_dir = default_shared.resolve() if default_shared.is_dir() else None
 
     def load_schema_v1_policies(
         self,
@@ -1900,4 +1906,80 @@ class AIRCore:
                 "ollama_url": self.ollama_url,
                 "ollama_healthy": ollama_healthy,
             },
+        }
+
+    def check_shared_policies(self, session_id: str | None = None) -> dict[str, Any]:
+        """Verify SHA-256 fingerprints of shared policy files against session state."""
+        shared_dir = self.shared_policies_dir
+        if shared_dir is None:
+            candidate = self.workspace_dir.parent / "shared"
+            if candidate.is_dir():
+                shared_dir = candidate.resolve()
+
+        if shared_dir is None or not shared_dir.is_dir():
+            return {
+                "dir": None,
+                "tracked_count": 0,
+                "first_seen": False,
+                "changed": [],
+                "removed": [],
+                "unchanged_count": 0,
+            }
+
+        current: dict[str, str] = {}
+        entrypoint_path = shared_dir.parent / "ENTRYPOINT.md"
+        if entrypoint_path.is_file():
+            current["ENTRYPOINT.md"] = hashlib.sha256(entrypoint_path.read_bytes()).hexdigest()
+
+        for md_path in sorted(shared_dir.glob("*.md"), key=lambda p: p.name):
+            if md_path.is_file():
+                rel_key = f"{shared_dir.name}/{md_path.name}"
+                current[rel_key] = hashlib.sha256(md_path.read_bytes()).hexdigest()
+
+        try:
+            cleaned_sid = validate_session_id(session_id)
+        except SessionIdentityError:
+            return {
+                "dir": str(shared_dir),
+                "tracked_count": len(current),
+                "first_seen": True,
+                "changed": [],
+                "removed": [],
+                "unchanged_count": len(current),
+                "tracking_active": False,
+            }
+
+        state = self.session_store.load(cleaned_sid)
+        recorded: dict[str, str] = {}
+        for entry in state.native_sources_seen:
+            sid_key = str(entry.get("source_id") or "")
+            if sid_key.startswith("policy:"):
+                rel_key = sid_key[len("policy:"):]
+                recorded[rel_key] = str(entry.get("sha256") or "")
+
+        if not recorded:
+            self.session_store.sync_policy_fingerprints(cleaned_sid, current)
+            return {
+                "dir": str(shared_dir),
+                "tracked_count": len(current),
+                "first_seen": True,
+                "changed": [],
+                "removed": [],
+                "unchanged_count": len(current),
+            }
+
+        changed = sorted(k for k, digest in current.items() if recorded.get(k) != digest)
+        removed = sorted(k for k in recorded if k not in current)
+        unchanged_count = sum(1 for k, digest in current.items() if recorded.get(k) == digest)
+
+        if changed or removed:
+            self.session_store.sync_policy_fingerprints(cleaned_sid, current)
+
+        return {
+            "dir": str(shared_dir),
+            "tracked_count": len(current),
+            "first_seen": False,
+            "changed": changed,
+            "removed": removed,
+            "unchanged_count": unchanged_count,
         }

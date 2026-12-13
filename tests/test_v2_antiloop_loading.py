@@ -188,5 +188,105 @@ class TestWave10AntiloopLoading(unittest.TestCase):
             self.assertIn("non-default", props["session_id"]["description"])
 
 
+class TestWave11PolicyStatusFingerprints(unittest.TestCase):
+    def test_mcp_session_status_tracks_shared_policy_fingerprints(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            (tmp_path / "ENTRYPOINT.md").write_text("# Entrypoint\nRule 1\n", encoding="utf-8")
+            shared_dir = tmp_path / "shared"
+            shared_dir.mkdir(parents=True, exist_ok=True)
+            policy_file = shared_dir / "agent-policy.md"
+            policy_file.write_text("# Agent Policy\nOriginal\n", encoding="utf-8")
+
+            core = AIRCore(tmp_path / "air", use_embeddings=False)
+            mcp = AIRMcpServer(core)
+
+            def _call_status(session_id: str | None = None) -> dict[str, object]:
+                args = {"session_id": session_id} if session_id is not None else {}
+                resp = mcp.handle_message(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "tools/call",
+                        "params": {"name": "air_session_status", "arguments": args},
+                    }
+                )
+                assert resp is not None
+                self.assertFalse(resp["result"].get("isError", False), resp)
+                return json.loads(resp["result"]["content"][0]["text"])
+
+            # 1st call: records fingerprints
+            s1 = _call_status("s-pol-1")
+            ps1 = s1["policy_status"]
+            self.assertEqual(ps1["dir"], str(shared_dir.resolve()))
+            self.assertTrue(ps1["first_seen"])
+            self.assertEqual(ps1["changed"], [])
+            self.assertEqual(ps1["removed"], [])
+            self.assertEqual(ps1["tracked_count"], 2)
+            self.assertEqual(ps1["unchanged_count"], 2)
+
+            # 2nd call with unchanged files
+            s2 = _call_status("s-pol-1")
+            ps2 = s2["policy_status"]
+            self.assertFalse(ps2["first_seen"])
+            self.assertEqual(ps2["changed"], [])
+            self.assertEqual(ps2["removed"], [])
+            self.assertEqual(ps2["unchanged_count"], 2)
+
+            # Edit shared/agent-policy.md
+            policy_file.write_text("# Agent Policy\nUpdated content\n", encoding="utf-8")
+            s3 = _call_status("s-pol-1")
+            ps3 = s3["policy_status"]
+            self.assertFalse(ps3["first_seen"])
+            self.assertEqual(ps3["changed"], ["shared/agent-policy.md"])
+            self.assertEqual(ps3["removed"], [])
+            self.assertEqual(ps3["unchanged_count"], 1)
+
+            # Subsequent call with no further edits
+            s4 = _call_status("s-pol-1")
+            ps4 = s4["policy_status"]
+            self.assertFalse(ps4["first_seen"])
+            self.assertEqual(ps4["changed"], [])
+            self.assertEqual(ps4["removed"], [])
+            self.assertEqual(ps4["unchanged_count"], 2)
+
+            # Remove shared/agent-policy.md
+            policy_file.unlink()
+            s5 = _call_status("s-pol-1")
+            ps5 = s5["policy_status"]
+            self.assertFalse(ps5["first_seen"])
+            self.assertEqual(ps5["changed"], [])
+            self.assertEqual(ps5["removed"], ["shared/agent-policy.md"])
+            self.assertEqual(ps5["tracked_count"], 1)
+            self.assertEqual(ps5["unchanged_count"], 1)
+
+    def test_session_status_default_session_read_only_and_missing_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            core_no_dir = AIRCore(tmp_path / "air_missing", use_embeddings=False)
+            missing_status = core_no_dir.check_shared_policies("s-pol-missing")
+            self.assertEqual(
+                missing_status,
+                {
+                    "dir": None,
+                    "tracked_count": 0,
+                    "first_seen": False,
+                    "changed": [],
+                    "removed": [],
+                    "unchanged_count": 0,
+                },
+            )
+
+            shared_dir = tmp_path / "shared"
+            shared_dir.mkdir(parents=True, exist_ok=True)
+            (shared_dir / "rules.md").write_text("# Rules\n", encoding="utf-8")
+            core = AIRCore(tmp_path / "air", use_embeddings=False, shared_policies_dir=shared_dir)
+            ro_status = core.check_shared_policies("default")
+            self.assertFalse(ro_status["tracking_active"])
+            self.assertTrue(ro_status["first_seen"])
+            self.assertEqual(ro_status["tracked_count"], 1)
+            self.assertFalse(core.session_store._session_path("default").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

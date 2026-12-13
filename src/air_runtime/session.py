@@ -13,7 +13,7 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterator, Sequence
+from typing import Any, Iterator, Mapping, Sequence
 
 from .models import Scope, TraceStage, utc_now_iso
 
@@ -482,6 +482,32 @@ class SessionStateStore:
             loaded_skills=(),
             native_sources_seen=[{"source_id": source_id, "sha256": sha256}],
         )
+
+    def sync_policy_fingerprints(
+        self,
+        session_id: str,
+        fingerprints: Mapping[str, str],
+    ) -> SessionState:
+        """Atomically replace all `policy:*` entries in native_sources_seen."""
+        session_id = validate_session_id(session_id)
+        with self._session_lock(session_id):
+            state = self.load(session_id)
+            now = utc_now_iso()
+            preserved = [
+                x
+                for x in state.native_sources_seen
+                if not str(x.get("source_id") or "").startswith("policy:")
+            ]
+            policy_entries = [
+                {
+                    "source_id": f"policy:{rel_key}",
+                    "sha256": str(sha256),
+                    "seen_at": now,
+                }
+                for rel_key, sha256 in sorted(fingerprints.items())
+            ]
+            state.native_sources_seen = preserved + policy_entries
+            return self.save(state)
 
     def fork_subagent_session(
         self,

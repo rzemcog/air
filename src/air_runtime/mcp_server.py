@@ -520,6 +520,7 @@ class AIRMcpServer:
 
     def _tool_session_status(self, args: dict[str, Any]) -> dict[str, Any]:
         session_id = str(args.get("session_id") or "default")
+        policy_status = self.core.check_shared_policies(session_id)
         state = self.core.session_store.load(session_id)
         core_status = self.core.status()
         return {
@@ -527,6 +528,7 @@ class AIRMcpServer:
             "index_revision": core_status["index"]["index_revision"],
             "embeddings": core_status["embeddings"],
             "registry": core_status["registry"],
+            "policy_status": policy_status,
         }
 
     def _tool_sync_skills(self, args: dict[str, Any]) -> dict[str, Any]:
