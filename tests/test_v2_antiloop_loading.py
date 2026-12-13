@@ -92,7 +92,8 @@ class TestWave10AntiloopLoading(unittest.TestCase):
             self.assertEqual(second["body"], "")
             self.assertEqual(second["total_loaded_chars"], 0)
             self.assertIn("Workflow", second["section_headings"])
-            self.assertIn("force_reload=true", second["message"])
+            self.assertIn("no reload needed", second["message"])
+            self.assertNotIn("force_reload=true", second["message"])
 
             # 3rd call with force_reload=True: reloads body
             forced = _call_load(

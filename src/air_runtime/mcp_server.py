@@ -496,10 +496,7 @@ class AIRMcpServer:
                 "generation": state.generation,
                 "body": "",
                 "section_headings": list(primary.section_headings),
-                "message": (
-                    "Skill already loaded in this session; pass force_reload=true or a specific "
-                    "query to load sections."
-                ),
+                "message": "Already loaded in this session; no reload needed.",
                 "skills": skills_out,
                 "total_loaded_chars": 0,
                 "total_full_chars": load_res.total_full_chars,
